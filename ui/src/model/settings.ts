@@ -1,16 +1,30 @@
 // How the Settings page changes its copy: the whole object is saved, with only the touched fields
 // different. Nothing here forces, migrates or rewrites a field the control does not own.
 
-import type { AppSettings, ClaudeNotificationSettings, ClaudeSettings, CodexSettings, DesktopWidgetSettings, NotificationSettings } from "../api/types.ts";
+import type {
+  AppSettings,
+  ClaudeNotificationSettings,
+  ClaudeSettings,
+  CodexSettings,
+  DesktopWidgetSettings,
+  GeminiNotificationSettings,
+  GeminiSettings,
+  NotificationSettings,
+} from "../api/types.ts";
 
 export const withApp = (s: AppSettings, patch: Partial<AppSettings>): AppSettings => ({ ...s, ...patch });
 export const withCodex = (s: AppSettings, patch: Partial<CodexSettings>): AppSettings => ({ ...s, codex: { ...s.codex, ...patch } });
 export const withClaude = (s: AppSettings, patch: Partial<ClaudeSettings>): AppSettings => ({ ...s, claude: { ...s.claude, ...patch } });
+export const withGemini = (s: AppSettings, patch: Partial<GeminiSettings>): AppSettings => ({ ...s, gemini: { ...s.gemini, ...patch } });
 export const withWidget = (s: AppSettings, patch: Partial<DesktopWidgetSettings>): AppSettings => ({ ...s, desktopWidget: { ...s.desktopWidget, ...patch } });
 export const withNotifications = (s: AppSettings, patch: Partial<NotificationSettings>): AppSettings => ({ ...s, notifications: { ...s.notifications, ...patch } });
 export const withClaudeNotifications = (s: AppSettings, patch: Partial<ClaudeNotificationSettings>): AppSettings => ({
   ...s,
   notifications: { ...s.notifications, claude: { ...s.notifications.claude, ...patch } },
+});
+export const withGeminiNotifications = (s: AppSettings, patch: Partial<GeminiNotificationSettings>): AppSettings => ({
+  ...s,
+  notifications: { ...s.notifications, gemini: { ...s.notifications.gemini, ...patch } },
 });
 
 /**
@@ -76,9 +90,11 @@ export function settingsQueue<R>(io: { send: (next: AppSettings) => Promise<R>; 
 export function enabledReminderCount(s: AppSettings): number {
   const n = s.notifications;
   const c = n.claude;
+  const g = n.gemini;
   const codex = s.codex.enabled
     ? [n.weeklyQuota, s.codex.showFiveHour && n.fiveHourQuota, n.forecastWeekly, s.codex.showFiveHour && n.forecastFiveHour, n.availabilityRestored, n.quotaRefresh, n.resetCredit, n.allowanceRefresh, n.providerErrors]
     : [];
   const claude = s.claude.enabled ? [c.weeklyQuota, s.claude.showFiveHour && c.fiveHourQuota, c.forecastWeekly, c.allowanceRefresh] : [];
-  return [...codex, ...claude].filter(Boolean).length;
+  const gemini = s.gemini?.enabled && g ? [g.weeklyQuota, s.gemini.showFiveHour && g.fiveHourQuota, g.forecastWeekly, g.allowanceRefresh] : [];
+  return [...codex, ...claude, ...gemini].filter(Boolean).length;
 }

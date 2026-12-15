@@ -16,6 +16,7 @@ pub struct TrayHandles {
     pub refresh: MenuItem<Wry>,
     pub codex: MenuItem<Wry>,
     pub claude: MenuItem<Wry>,
+    pub gemini: MenuItem<Wry>,
     pub pause: MenuItem<Wry>,
     pub quit: MenuItem<Wry>,
 }
@@ -42,11 +43,12 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
         Some(model) => menu_line(model, provider, lang),
         None => MenuRow { text: name.to_string(), enabled: true },
     };
-    let (codex_row, claude_row) = (row("codex", s.codex), row("claude", "Claude"));
+    let (codex_row, claude_row, gemini_row) = (row("codex", s.codex), row("claude", "Claude"), row("gemini", "Gemini"));
     let open = MenuItem::with_id(app, "open", s.menu_open, true, None::<&str>)?;
     let refresh = MenuItem::with_id(app, "refresh", s.menu_refresh, true, None::<&str>)?;
     let codex = MenuItem::with_id(app, "codex", codex_row.text, codex_row.enabled, None::<&str>)?;
     let claude = MenuItem::with_id(app, "claude", claude_row.text, claude_row.enabled, None::<&str>)?;
+    let gemini = MenuItem::with_id(app, "gemini", gemini_row.text, gemini_row.enabled, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", s.menu_pause, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", s.menu_quit, true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -57,6 +59,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
             &PredefinedMenuItem::separator(app)?,
             &codex,
             &claude,
+            &gemini,
             &PredefinedMenuItem::separator(app)?,
             &pause,
             &quit,
@@ -68,7 +71,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" | "codex" | "claude" => crate::window::show_main(app),
+            "open" | "codex" | "claude" | "gemini" => crate::window::show_main(app),
             "refresh" => crate::request_refresh(app),
             "pause" => crate::toggle_pause(app),
             "quit" => crate::quit(app),
@@ -80,7 +83,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
             }
         })
         .build(app)?;
-    Ok(TrayHandles { icon, open, refresh, codex, claude, pause, quit })
+    Ok(TrayHandles { icon, open, refresh, codex, claude, gemini, pause, quit })
 }
 
 /// Applies a model computed by the core. Cheap; called after polls, settings changes and every minute.
@@ -92,14 +95,14 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
 pub fn apply(app: &AppHandle, model: &TrayStatusModel) {
     let lang = app.state::<AppState>().runtime.settings().effective_language();
     let s = strings(lang);
-    // While monitoring works the icon shows the quotas (two bars); paused and error keep theirs.
+    // While monitoring works the icon shows the quotas (1–3 dynamic bars); paused and error keep theirs.
     let icon = match tray_icon::bars_for(model) {
-        Some(bars) => Image::new_owned(tray_icon::render(bars), tray_icon::SIZE as u32, tray_icon::SIZE as u32),
+        Some(bars) => Image::new_owned(tray_icon::render(&bars), tray_icon::SIZE as u32, tray_icon::SIZE as u32),
         None => icon_image(model.icon),
     };
     let tooltip = tooltip_text(model);
     let paused = model.paused;
-    let (codex, claude) = (menu_line(model, "codex", lang), menu_line(model, "claude", lang));
+    let (codex, claude, gemini) = (menu_line(model, "codex", lang), menu_line(model, "claude", lang), menu_line(model, "gemini", lang));
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let state = handle.state::<AppState>();
@@ -114,6 +117,8 @@ pub fn apply(app: &AppHandle, model: &TrayStatusModel) {
         let _ = t.codex.set_enabled(codex.enabled);
         let _ = t.claude.set_text(&claude.text);
         let _ = t.claude.set_enabled(claude.enabled);
+        let _ = t.gemini.set_text(&gemini.text);
+        let _ = t.gemini.set_enabled(gemini.enabled);
         let _ = t.pause.set_text(if paused { s.menu_resume } else { s.menu_pause });
         let _ = t.quit.set_text(s.menu_quit);
     });

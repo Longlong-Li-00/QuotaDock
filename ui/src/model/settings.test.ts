@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import type { AppSettings, ClaudeNotificationSettings, HealthState, NotificationSettings } from "../api/types.ts";
+import type { AppSettings, ClaudeNotificationSettings, GeminiNotificationSettings, HealthState, NotificationSettings } from "../api/types.ts";
 import { en } from "../i18n/en.ts";
 import { lookup } from "../i18n/index.ts";
 import { zhCN } from "../i18n/zh-CN.ts";
-import { enabledReminderCount, settingsQueue, withApp, withClaude, withClaudeNotifications, withCodex, withNotifications, withWidget } from "./settings.ts";
+import { enabledReminderCount, settingsQueue, withApp, withClaude, withClaudeNotifications, withCodex, withGemini, withGeminiNotifications, withNotifications, withWidget } from "./settings.ts";
 
 const allOff: NotificationSettings = {
   weeklyQuota: false,
@@ -18,6 +18,7 @@ const allOff: NotificationSettings = {
   allowanceRefresh: false,
   providerErrors: false,
   claude: { weeklyQuota: false, fiveHourQuota: false, forecastWeekly: false, allowanceRefresh: false },
+  gemini: { weeklyQuota: false, fiveHourQuota: false, forecastWeekly: false, allowanceRefresh: false },
 };
 const allOn: NotificationSettings = {
   weeklyQuota: true,
@@ -30,6 +31,7 @@ const allOn: NotificationSettings = {
   allowanceRefresh: true,
   providerErrors: true,
   claude: { weeklyQuota: true, fiveHourQuota: true, forecastWeekly: true, allowanceRefresh: true },
+  gemini: { weeklyQuota: true, fiveHourQuota: true, forecastWeekly: true, allowanceRefresh: true },
 };
 
 function settings(notifications: NotificationSettings = allOff): AppSettings {
@@ -43,6 +45,7 @@ function settings(notifications: NotificationSettings = allOff): AppSettings {
     notifications,
     codex: { enabled: true, showFiveHour: true },
     claude: { enabled: true, showFiveHour: true },
+    gemini: { enabled: true, showFiveHour: true },
     desktopWidget: { enabled: false, alwaysOnTop: true, opacity: 65, mode: "compact", rememberPosition: true, locked: false },
   };
 }
@@ -50,34 +53,39 @@ function settings(notifications: NotificationSettings = allOff): AppSettings {
 describe("enabled reminder count", () => {
   it("counts every switch that is on, none when all are off", () => {
     assert.equal(enabledReminderCount(settings(allOff)), 0);
-    assert.equal(enabledReminderCount(settings(allOn)), 13);
+    assert.equal(enabledReminderCount(settings(allOn)), 17);
   });
 
-  it("counts each Codex rule and each Claude rule once", () => {
-    for (const key of Object.keys(allOff).filter((k) => k !== "claude") as (keyof Omit<NotificationSettings, "claude">)[]) {
+  it("counts each Codex, Claude, and Gemini rule once", () => {
+    for (const key of Object.keys(allOff).filter((k) => k !== "claude" && k !== "gemini") as (keyof Omit<NotificationSettings, "claude" | "gemini">)[]) {
       assert.equal(enabledReminderCount(settings({ ...allOff, [key]: true })), 1, key);
     }
     for (const key of Object.keys(allOff.claude) as (keyof ClaudeNotificationSettings)[]) {
       assert.equal(enabledReminderCount(settings({ ...allOff, claude: { ...allOff.claude, [key]: true } })), 1, `claude ${key}`);
     }
+    for (const key of Object.keys(allOff.gemini) as (keyof GeminiNotificationSettings)[]) {
+      assert.equal(enabledReminderCount(settings({ ...allOff, gemini: { ...allOff.gemini, [key]: true } })), 1, `gemini ${key}`);
+    }
   });
 
   it("leaves out a provider that is off", () => {
-    assert.equal(enabledReminderCount(withCodex(settings(allOn), { enabled: false })), 4);
-    assert.equal(enabledReminderCount(withClaude(settings(allOn), { enabled: false })), 9);
-    assert.equal(enabledReminderCount(withClaude(withCodex(settings(allOn), { enabled: false }), { enabled: false })), 0);
+    assert.equal(enabledReminderCount(withCodex(settings(allOn), { enabled: false })), 8);
+    assert.equal(enabledReminderCount(withClaude(settings(allOn), { enabled: false })), 13);
+    assert.equal(enabledReminderCount(withGemini(settings(allOn), { enabled: false })), 13);
+    assert.equal(enabledReminderCount(withGemini(withClaude(withCodex(settings(allOn), { enabled: false }), { enabled: false }), { enabled: false })), 0);
   });
 
   it("leaves out the rules of a hidden 5-hour window, and only those", () => {
-    assert.equal(enabledReminderCount(withCodex(settings(allOn), { showFiveHour: false })), 11);
-    assert.equal(enabledReminderCount(withClaude(settings(allOn), { showFiveHour: false })), 12);
-    assert.equal(enabledReminderCount(withClaude(withCodex(settings(allOn), { showFiveHour: false }), { showFiveHour: false })), 10);
+    assert.equal(enabledReminderCount(withCodex(settings(allOn), { showFiveHour: false })), 15);
+    assert.equal(enabledReminderCount(withClaude(settings(allOn), { showFiveHour: false })), 16);
+    assert.equal(enabledReminderCount(withGemini(settings(allOn), { showFiveHour: false })), 16);
+    assert.equal(enabledReminderCount(withGemini(withClaude(withCodex(settings(allOn), { showFiveHour: false }), { showFiveHour: false }), { showFiveHour: false })), 13);
   });
 
   it("does not depend on a 5-hour rule stored on while its window is hidden", () => {
-    const stored = { ...allOff, fiveHourQuota: true, forecastFiveHour: true, claude: { ...allOff.claude, fiveHourQuota: true } };
-    assert.equal(enabledReminderCount(settings(stored)), 3);
-    assert.equal(enabledReminderCount(withClaude(withCodex(settings(stored), { showFiveHour: false }), { showFiveHour: false })), 0);
+    const stored = { ...allOff, fiveHourQuota: true, forecastFiveHour: true, claude: { ...allOff.claude, fiveHourQuota: true }, gemini: { ...allOff.gemini, fiveHourQuota: true } };
+    assert.equal(enabledReminderCount(settings(stored)), 4);
+    assert.equal(enabledReminderCount(withGemini(withClaude(withCodex(settings(stored), { showFiveHour: false }), { showFiveHour: false }), { showFiveHour: false })), 0);
   });
 });
 
@@ -97,6 +105,10 @@ const otherWrites: [string, (s: AppSettings) => AppSettings][] = [
   ["claude.showFiveHour off", (s) => withClaude(s, { showFiveHour: false })],
   ["claude.showFiveHour on", (s) => withClaude(s, { showFiveHour: true })],
   ["claude.activeRefresh", (s) => withClaude(s, { activeRefresh: false })],
+  ["gemini.enabled off", (s) => withGemini(s, { enabled: false })],
+  ["gemini.enabled on", (s) => withGemini(s, { enabled: true })],
+  ["gemini.showFiveHour off", (s) => withGemini(s, { showFiveHour: false })],
+  ["gemini.showFiveHour on", (s) => withGemini(s, { showFiveHour: true })],
   ["desktopWidget.enabled", (s) => withWidget(s, { enabled: true })],
   ["desktopWidget.opacity", (s) => withWidget(s, { opacity: 90 })],
   ["desktopWidget.alwaysOnTop", (s) => withWidget(s, { alwaysOnTop: false })],
@@ -135,11 +147,14 @@ describe("saving the whole settings copy", () => {
 
   it("changes exactly one field for each reminder switch", () => {
     const before = settings(allOff);
-    for (const key of Object.keys(allOff).filter((k) => k !== "claude") as (keyof Omit<NotificationSettings, "claude">)[]) {
+    for (const key of Object.keys(allOff).filter((k) => k !== "claude" && k !== "gemini") as (keyof Omit<NotificationSettings, "claude" | "gemini">)[]) {
       assert.deepEqual(withNotifications(before, { [key]: true }), { ...before, notifications: { ...allOff, [key]: true } }, key);
     }
     for (const key of Object.keys(allOff.claude) as (keyof ClaudeNotificationSettings)[]) {
       assert.deepEqual(withClaudeNotifications(before, { [key]: true }), { ...before, notifications: { ...allOff, claude: { ...allOff.claude, [key]: true } } }, `claude ${key}`);
+    }
+    for (const key of Object.keys(allOff.gemini) as (keyof GeminiNotificationSettings)[]) {
+      assert.deepEqual(withGeminiNotifications(before, { [key]: true }), { ...before, notifications: { ...allOff, gemini: { ...allOff.gemini, [key]: true } } }, `gemini ${key}`);
     }
   });
 

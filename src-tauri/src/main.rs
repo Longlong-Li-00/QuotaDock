@@ -36,10 +36,13 @@ pub struct AppState {
     pub close_hint_shown: AtomicBool,
     /// A Claude step is running (ticker and manual refresh never overlap: at most one CLI query).
     pub claude_busy: AtomicBool,
+    /// A Gemini step is running (ticker and manual refresh never overlap: at most one `agy` query).
+    pub gemini_busy: AtomicBool,
 }
 
 pub fn request_refresh(app: &AppHandle) {
     refresh_claude(app, true);
+    refresh_gemini(app, true);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
@@ -74,6 +77,35 @@ async fn claude_step(app: &AppHandle, manual: bool) {
 pub fn refresh_claude(app: &AppHandle, manual: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move { claude_step(&app, manual).await });
+}
+
+/// One Gemini step (`agy usage --json` when due or `manual`). Applies tray, notification and UI
+/// refresh when something changed. Runs off the main thread.
+async fn gemini_step(app: &AppHandle, manual: bool) {
+    let state = app.state::<AppState>();
+    if state.gemini_busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let fg = state.foreground.load(Ordering::SeqCst);
+    let result = state.runtime.gemini_tick(fg, manual).await;
+    state.gemini_busy.store(false, Ordering::SeqCst);
+    match result {
+        Ok(Some(after)) => {
+            tray::apply(app, &after.tray);
+            if let Some((n, log_id)) = after.notification {
+                notify::deliver(app, &n, log_id);
+            }
+            window::refresh_ui(app);
+            widget::refresh(app);
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("[quotadock] gemini step failed: {e}"),
+    }
+}
+
+pub fn refresh_gemini(app: &AppHandle, manual: bool) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { gemini_step(&app, manual).await });
 }
 
 pub fn toggle_pause(app: &AppHandle) {
@@ -217,6 +249,7 @@ fn main() {
                 foreground: AtomicBool::new(false),
                 close_hint_shown: AtomicBool::new(false),
                 claude_busy: AtomicBool::new(false),
+                gemini_busy: AtomicBool::new(false),
             });
             let handles = tray::build_tray(app.handle())?;
             *app.state::<AppState>().tray.lock().unwrap() = Some(handles);
@@ -259,6 +292,16 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 loop {
                     claude_step(&claude_app, false).await;
+                    tokio::time::sleep(Duration::from_secs(15)).await;
+                }
+            });
+
+            // Gemini (Antigravity): checks schedule every 15 s; `agy usage --json` runs only when
+            // due (2 min foreground / 5 min background) or on manual refresh.
+            let gemini_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    gemini_step(&gemini_app, false).await;
                     tokio::time::sleep(Duration::from_secs(15)).await;
                 }
             });

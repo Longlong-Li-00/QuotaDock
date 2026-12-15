@@ -44,6 +44,7 @@ pub async fn get_usage_forecast(state: State<'_, AppState>, window: String) -> R
 #[tauri::command]
 pub async fn refresh_usage(app: AppHandle, state: State<'_, AppState>) -> Result<RefreshDecision, String> {
     crate::refresh_claude(&app, true);
+    crate::refresh_gemini(&app, true);
     Ok(state.runtime.refresh().await)
 }
 
@@ -148,8 +149,12 @@ pub async fn update_settings(app: AppHandle, state: State<'_, AppState>, setting
         crate::set_autostart(&app, settings.launch_at_startup)?;
     }
     let codex_was_on = state.runtime.settings().codex.enabled;
+    let gemini_was_on = state.runtime.settings().gemini.enabled;
     // Keeps the stored widget position (owned by the backend), under the settings writer lock.
     let settings = state.runtime.save_settings_from_page(settings).map_err(err)?;
+    if settings.gemini.enabled && !gemini_was_on {
+        crate::refresh_gemini(&app, false);
+    }
     if settings.codex.enabled != codex_was_on {
         // In the background: turning Codex off waits for a read in flight and the app-server's stop, and the
         // page sends one save at a time. A reply that late would leave later changes only on the page, where

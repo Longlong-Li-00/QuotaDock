@@ -46,9 +46,11 @@ let settings: AppSettings = {
     allowanceRefresh: false,
     providerErrors: true,
     claude: { weeklyQuota: true, fiveHourQuota: false, forecastWeekly: false, allowanceRefresh: false },
+    gemini: { weeklyQuota: true, fiveHourQuota: false, forecastWeekly: false, allowanceRefresh: false },
   },
   codex: { enabled: params.get("codex") !== "off", showFiveHour: !["codex", "both"].includes(params.get("five") ?? "") },
   claude: { enabled: claudeScenario !== "off", showFiveHour: !["claude", "both"].includes(params.get("five") ?? "") },
+  gemini: { enabled: params.get("gemini") !== "off", showFiveHour: params.get("five") !== "gemini" },
   desktopWidget: { enabled: params.get("widget") === "1", alwaysOnTop: true, opacity: 85, mode: "compact", rememberPosition: true, locked: false },
 };
 let paused = scenario === "paused";

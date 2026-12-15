@@ -253,9 +253,11 @@ export function windowName(w: string | null, t: Dict): string {
   return t.account;
 }
 
-/** "ChatGPT Plus" for Codex, "Claude Max" for Claude. */
+/** "ChatGPT Plus" for Codex, "Claude Max" for Claude, raw tier name (e.g. "Google AI Pro") for Gemini. */
 export function planLabel(provider: string, planType: string, t: Dict): string {
-  return provider === "claude" ? t.planClaude(planType) : t.plan(planType);
+  if (provider === "claude") return t.planClaude(planType);
+  if (provider === "gemini") return planType;
+  return t.plan(planType);
 }
 
 /** The plan beside the provider's name: "ChatGPT Plus", but "Max" where the name already says Claude. */

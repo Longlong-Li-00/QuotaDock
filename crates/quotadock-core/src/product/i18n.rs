@@ -240,6 +240,13 @@ pub fn claude_refresh_body(lang: Lang) -> &'static str {
     }
 }
 
+pub fn gemini_refresh_body(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "The previous reset time passed and Antigravity reported a new period. Cause not inferred.",
+        Lang::ZhCn => "上一个重置时间已过，Antigravity 报告了新的额度周期。未推断原因。",
+    }
+}
+
 /// Claude Code reported signed out after QuotaDock had seen it signed in (see `claude_auth`).
 pub fn claude_signed_out_title(lang: Lang) -> &'static str {
     match lang {
@@ -303,6 +310,14 @@ pub fn claude_state_compact(lang: Lang, state: &str) -> Option<&'static str> {
         (Lang::En, "needs_verification") => Some("Needs check"),
         (Lang::En, "source_error") => Some("Can't read"),
         _ => None,
+    }
+}
+
+pub fn gemini_state_short(lang: Lang, state: &str) -> &'static str {
+    match (lang, state) {
+        (Lang::En, "waiting") => "Waiting for Antigravity",
+        (Lang::ZhCn, "waiting") => "等待 Antigravity",
+        _ => claude_state_short(lang, state),
     }
 }
 

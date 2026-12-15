@@ -14,7 +14,7 @@ type Series = HistoryData["series"][number];
 type Marker = HistoryData["markers"][number];
 type Domain = { t0: number; t1: number };
 
-const PROVIDER_NAME: Record<string, string> = { codex: "Codex", claude: "Claude" };
+const PROVIDER_NAME: Record<string, string> = { codex: "Codex", claude: "Claude", gemini: "Gemini" };
 const WINDOWS: WindowType[] = ["five_hour", "weekly"];
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;

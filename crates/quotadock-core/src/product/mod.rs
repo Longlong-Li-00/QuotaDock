@@ -8,6 +8,7 @@ pub mod claude_auth;
 pub mod claude_view;
 pub mod dashboard;
 pub mod facts;
+pub mod gemini_view;
 pub mod history;
 pub mod i18n;
 pub mod notifications;

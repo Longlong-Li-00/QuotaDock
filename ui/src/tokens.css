@@ -59,6 +59,7 @@
   /* History chart palette, validated for both themes. */
   --series-codex: #2f6fc1;
   --series-claude: #c26a2e;
+  --series-gemini: #1f8a70;
   --shadow-tooltip: 0 8px 16px rgb(0 0 0 / 14%);
   --shadow-dialog: 0 32px 64px rgb(0 0 0 / 19%), 0 2px 21px rgb(0 0 0 / 15%);
 
@@ -91,6 +92,7 @@
     --overlay-pressed: rgb(255 255 255 / 8%);
     --series-codex: #4f93ec;
     --series-claude: #d4783a;
+    --series-gemini: #36b595;
     --shadow-tooltip: 0 8px 16px rgb(0 0 0 / 26%);
     --shadow-dialog: 0 32px 64px rgb(0 0 0 / 37%), 0 2px 21px rgb(0 0 0 / 30%);
     color-scheme: dark;
@@ -117,6 +119,7 @@
   --overlay-pressed: rgb(255 255 255 / 8%);
   --series-codex: #4f93ec;
   --series-claude: #d4783a;
+  --series-gemini: #36b595;
   --shadow-tooltip: 0 8px 16px rgb(0 0 0 / 26%);
   --shadow-dialog: 0 32px 64px rgb(0 0 0 / 37%), 0 2px 21px rgb(0 0 0 / 30%);
   color-scheme: dark;
@@ -154,5 +157,6 @@
     --switch-off: CanvasText;
     --series-codex: CanvasText;
     --series-claude: Highlight;
+    --series-gemini: LinkText;
   }
 }
