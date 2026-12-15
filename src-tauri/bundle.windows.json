@@ -6,7 +6,7 @@
     "publisher": "QuotaDock",
     "copyright": "Copyright © 2026 QuotaDock",
     "category": "Utility",
-    "shortDescription": "Local, read-only quota monitor for Codex and Claude",
+    "shortDescription": "Local, read-only quota monitor for Codex, Claude, and Gemini",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
     "useLocalToolsDir": true,
     "externalBin": ["binaries/quotadock-claude-bridge"],

@@ -1,14 +1,14 @@
 # QuotaDock
 
-**在 Windows 上随时看到 Codex 和 Claude 订阅还剩多少额度。**
+**在 Windows 上随时看到 Codex、Claude 和 Gemini（Antigravity）订阅还剩多少额度。**
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-0078D4)
-![Version](https://img.shields.io/badge/version-1.1.0-blue)
+![Version](https://img.shields.io/badge/version-1.2.0-blue)
 ![Local only](https://img.shields.io/badge/data-local%20only-2ea44f)
 ![Built with](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202%20%2B%20React-555)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-QuotaDock 是一个 Windows 小工具。它在主窗口、桌面浮窗、托盘图标和 Windows 通知里显示 **Codex（OpenAI）** 和 **Claude（Anthropic）** 的 **5 小时额度** 和 **每周额度**：还剩多少，什么时候重置。
+QuotaDock 是一个 Windows 小工具。它在主窗口、桌面浮窗、托盘图标和 Windows 通知里显示 **Codex（OpenAI）**、**Claude（Anthropic）** 和 **Gemini（Google Antigravity）** 的 **5 小时额度** 和 **每周额度**：还剩多少，什么时候重置。
 
 它 **只读、只在本地运行**。它不登录你的账号，不读取令牌，不上传数据，也不给 AI 发提示词，所以查看用量本身不消耗额度。
 
@@ -43,11 +43,11 @@ QuotaDock 是一个 Windows 小工具。它在主窗口、桌面浮窗、托盘�
 |---|---|
 | **概览** | 每个服务的 5 小时和每周额度：剩余百分比、重置时间、套餐名称 |
 | **桌面浮窗** | 两种样式：**圆环**（外圈每周、内圈 5 小时，像手机电量）和 **紧凑列表**；可调透明度、置顶、锁定位置 |
-| **托盘图标** | 两根柱子，左边 Codex、右边 Claude，柱子越高剩得越多，颜色随余量变化 |
+| **托盘图标** | 1–3 根动态柱子（按已启用的 Codex / Claude / Gemini 自适应），柱子越高剩得越多，颜色随余量变化 |
 | **Windows 通知** | 额度低于 30%、低于 10%、提前重置、读不到数据时提醒；每一项可以单独开关 |
 | **历史** | 记录用量变化，画出曲线，标出每一次重置 |
 | **估算** | 按最近的速度推算额度会不会在重置前用完（会明确标注为“估算”） |
-| **只用一个服务** | Codex 和 Claude 可以只开一个 |
+| **按需启用** | Codex、Claude 和 Gemini 可以任意单独开启或关闭 |
 | **自定义 logo** | 浮窗中间可以换成你自己放进去的图标 |
 | **中英文界面** | 设置 → 语言 切换 |
 
@@ -211,7 +211,7 @@ node --test "src/**/*.test.ts"
 
 | 目录 | 内容 |
 |---|---|
-| `crates/quotadock-core` | Rust 核心：Codex 和 Claude 数据读取、轮询、SQLite 存储、重置检测、提醒规则、托盘图标绘制 |
+| `crates/quotadock-core` | Rust 核心：Codex、Claude 和 Gemini 数据读取、轮询、SQLite 存储、重置检测、提醒规则、托盘图标绘制 |
 | `src-tauri` | Tauri 2 桌面程序：窗口、浮窗、托盘、通知、开机自启，以及 NSIS 安装程序脚本（`windows/`） |
 | `ui` | React + TypeScript 界面：主窗口和浮窗 |
 | `scripts` | 打包脚本 `package-windows.ps1` 和开发辅助脚本 |
@@ -223,28 +223,29 @@ node --test "src/**/*.test.ts"
 
 ## 当前状态和已知限制
 
-- **版本：1.1.0。** 作者每天在自己的电脑上使用：1.1.0-rc.1 连续运行了 7.5 天，没有崩溃。
+- **版本：1.2.0。** 新增 Gemini（Antigravity CLI `agy usage --json`）只读额度监测与 1–3 柱动态托盘图标；前代 1.1.0-rc.1 连续运行了 7.5 天，没有崩溃。
 - **安装包没有代码签名**，所以 Windows 会提示“未知发布者”。
 - **只支持 Windows 11（64 位）。**
 - Codex 和 Claude Code 都没有公开的查额度接口。如果它们大改，QuotaDock 可能需要更新。
 - 带“预计”“估算”字样的内容是 QuotaDock 自己推算的，不是服务方给出的数字。
 - 手册目前只有中文版。程序界面有中文和英文。
-- 本项目和 OpenAI、Anthropic 没有关系。Codex、Claude 是各自公司的商标。
+- 本项目和 OpenAI、Anthropic、Google 没有关系。Codex、Claude、Gemini 是各自公司的商标。
 - 本项目使用 [MIT 许可证](LICENSE)：可以自由使用、修改和分发，保留版权声明即可。
 
 ---
 
 ## English
 
-**QuotaDock** is a small Windows 11 app that shows how much of your **Codex** (OpenAI) and **Claude** (Anthropic) subscription quota is left, in both the 5-hour and the weekly window, and when each resets. It shows this in a main window, a desktop widget, a tray icon and Windows notifications.
+**QuotaDock** is a small Windows 11 app that shows how much of your **Codex** (OpenAI), **Claude** (Anthropic), and **Gemini** (Google Antigravity) subscription quota is left, in both the 5-hour and the weekly window, and when each resets. It shows this in a main window, a desktop widget, a tray icon and Windows notifications.
 
 **Read-only and local.** It never signs in for you, never reads tokens, passwords or cookies, never uploads anything (no telemetry), and never sends a prompt to a model, so checking usage costs no quota. Data stays in `%LOCALAPPDATA%\QuotaDock`.
 
 **How it reads usage**
 - **Codex:** through the official client's local `codex app-server` (`account/rateLimits/read`).
 - **Claude:** by running Claude Code's own `/usage` command locally, only when the data is stale. There is also an optional status-line bridge, which is off by default and only enabled after you review the change to `~/.claude/settings.json`.
+- **Gemini (Antigravity):** by running Antigravity CLI's official `agy usage --json` locally (zero model tokens, verified fail-closed) and `agy login --status`.
 
-**Features:** ring or compact desktop widget, a tray icon with two bars, colours that change with the quota left (≤50 % yellow, ≤30 % amber, ≤10 % red, 0 % full red ring), notifications at 30 % and 10 %, history charts and reset events, and an English or Chinese UI.
+**Features:** ring or compact desktop widget, a tray icon with 1–3 dynamic bars (matching enabled services), colours that change with the quota left (≤50 % yellow, ≤30 % amber, ≤10 % red, 0 % full red ring), notifications at 30 % and 10 %, history charts and reset events, and an English or Chinese UI.
 
 **Install:** download `QuotaDock_<version>_x64-setup.exe` from [Releases](https://github.com/Longlong-Li-00/QuotaDock/releases) if one is published. Otherwise build it yourself with Rust (MSVC), Node.js 23.6+ and:
 
@@ -256,4 +257,4 @@ powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 
 The installer is not code-signed yet, so SmartScreen will warn: choose *More info → Run anyway*. You need Codex and/or Claude Code installed and signed in (Claude with a subscription, not API billing).
 
-**Status:** 1.1.0. Windows 11 x64 only. The full manual ([docs/MANUAL.md](docs/MANUAL.md)) is in Chinese. Licensed under the [MIT License](LICENSE). This project is not affiliated with OpenAI or Anthropic.
+**Status:** 1.2.0. Windows 11 x64 only. The full manual ([docs/MANUAL.md](docs/MANUAL.md)) is in Chinese. Licensed under the [MIT License](LICENSE). This project is not affiliated with OpenAI, Anthropic, or Google.
