@@ -480,7 +480,11 @@ fn codex_menu_status(model: &TrayStatusModel, line: &ProviderTrayLine, lang: Lan
 pub fn menu_line(model: &TrayStatusModel, provider: &str, lang: Lang) -> MenuRow {
     let s = strings(lang);
     let Some(line) = model.providers.iter().find(|p| p.provider == provider) else {
-        let name = if provider == "codex" { s.codex } else { super::claude_view::DISPLAY_NAME };
+        let name = match provider {
+            "codex" => s.codex,
+            "gemini" => super::gemini_view::DISPLAY_NAME,
+            _ => super::claude_view::DISPLAY_NAME,
+        };
         return MenuRow { text: format!("{name} · {}", i18n::claude_state_short(lang, "disabled")), enabled: false };
     };
     let status = if provider == "codex" { codex_menu_status(model, line, lang) } else { line.note.clone() };

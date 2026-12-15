@@ -41,38 +41,49 @@ function UsageWindow({ window: w, lineTone, forecast }: { window: WindowStatus; 
 
 /** The card's own banner for its health state, or null. Paused has one banner above the cards instead. */
 export function healthBanner(provider: ProviderDashboard, t: Dict, now: number): { title: string; body?: string; tone: Tone } | null {
-  const claude = provider.provider === "claude";
   const src = provider.source;
   const ago = src?.lastUpdateMs ? agoText(src.lastUpdateMs, now, t) : "—";
-  const map: Record<string, { title: string; body?: string; tone: Tone } | undefined> = claude
-    ? {
-        not_found: { title: t.claudeNotFound, body: t.claudeNotFoundHelp, tone: "neutral" },
-        not_authenticated: { title: t.claudeNotAuthenticated, body: t.claudeNotAuthenticatedHelp, tone: "warning" },
-        api_billing: { title: t.claudeApiBilling, body: t.claudeApiBillingHelp, tone: "warning" },
-        not_configured: { title: t.claudeNotConfigured, body: t.claudeNotConfiguredHelp, tone: "neutral" },
-        waiting: { title: t.claudeWaiting, body: t.claudeWaitingHelp, tone: "neutral" },
-        stale: { title: t.claudeStale, body: t.claudeStaleHelp(ago), tone: "neutral" },
-        source_error: { title: t.claudeSourceError, body: t.claudeSourceErrorHelp, tone: "warning" },
-        needs_verification: { title: t.claudeNeedsVerification, body: t.claudeNeedsVerificationHelp, tone: "warning" },
-      }
-    : {
-        connecting: { title: t.connecting, tone: "neutral" },
-        not_found: { title: t.notFound, body: t.notFoundHelp, tone: "critical" },
-        not_authenticated: { title: t.notAuthenticated, body: t.notAuthenticatedHelp, tone: "critical" },
-        unsupported_version: { title: t.unsupportedVersion, body: t.unsupportedVersionHelp, tone: "warning" },
-        reconnecting: { title: t.reconnecting, body: t.reconnectingHelp, tone: "warning" },
-      };
+  const map: Record<string, { title: string; body?: string; tone: Tone } | undefined> =
+    provider.provider === "claude"
+      ? {
+          not_found: { title: t.claudeNotFound, body: t.claudeNotFoundHelp, tone: "neutral" },
+          not_authenticated: { title: t.claudeNotAuthenticated, body: t.claudeNotAuthenticatedHelp, tone: "warning" },
+          api_billing: { title: t.claudeApiBilling, body: t.claudeApiBillingHelp, tone: "warning" },
+          not_configured: { title: t.claudeNotConfigured, body: t.claudeNotConfiguredHelp, tone: "neutral" },
+          waiting: { title: t.claudeWaiting, body: t.claudeWaitingHelp, tone: "neutral" },
+          stale: { title: t.claudeStale, body: t.claudeStaleHelp(ago), tone: "neutral" },
+          source_error: { title: t.claudeSourceError, body: t.claudeSourceErrorHelp, tone: "warning" },
+          needs_verification: { title: t.claudeNeedsVerification, body: t.claudeNeedsVerificationHelp, tone: "warning" },
+        }
+      : provider.provider === "gemini"
+        ? {
+            not_found: { title: t.geminiNotFound, body: t.geminiNotFoundHelp, tone: "neutral" },
+            not_authenticated: { title: t.geminiNotAuthenticated, body: t.geminiNotAuthenticatedHelp, tone: "warning" },
+            api_billing: { title: t.geminiApiBilling, body: t.geminiApiBillingHelp, tone: "warning" },
+            waiting: { title: t.geminiWaiting, body: t.geminiWaitingHelp, tone: "neutral" },
+            stale: { title: t.geminiStale, body: t.geminiStaleHelp(ago), tone: "neutral" },
+            source_error: { title: t.geminiSourceError, body: t.geminiSourceErrorHelp, tone: "warning" },
+            needs_verification: { title: t.geminiNeedsVerification, body: t.geminiNeedsVerificationHelp, tone: "warning" },
+          }
+        : {
+            connecting: { title: t.connecting, tone: "neutral" },
+            not_found: { title: t.notFound, body: t.notFoundHelp, tone: "critical" },
+            not_authenticated: { title: t.notAuthenticated, body: t.notAuthenticatedHelp, tone: "critical" },
+            unsupported_version: { title: t.unsupportedVersion, body: t.unsupportedVersionHelp, tone: "warning" },
+            reconnecting: { title: t.reconnecting, body: t.reconnectingHelp, tone: "warning" },
+          };
   return map[provider.health.state] ?? null;
 }
 
 function HealthBanner({ provider }: { provider: ProviderDashboard }) {
   const { t, now } = useApp();
-  const claude = provider.provider === "claude";
+  const hasSource = provider.provider === "claude" || provider.provider === "gemini";
   const src = provider.source;
   const b = healthBanner(provider, t, now);
   // Active refresh limited by the server: the card keeps its last data and says so (no error state).
-  const limited = claude && src?.activeEnabled && (src.activeSuspended || (src.activeNextAllowedMs !== null && src.activeNextAllowedMs > now));
+  const limited = hasSource && src?.activeEnabled && (src.activeSuspended || (src.activeNextAllowedMs !== null && src.activeNextAllowedMs > now));
   if (!b && !limited) return null;
+  const suspendedText = provider.provider === "gemini" ? t.geminiActiveSuspended : t.activeSuspended;
   return (
     <>
       {b && (
@@ -83,17 +94,17 @@ function HealthBanner({ provider }: { provider: ProviderDashboard }) {
       )}
       {limited && (
         <div className="banner banner-neutral" role="status">
-          {src?.activeSuspended ? t.activeSuspended : t.activeRateLimited}
+          {src?.activeSuspended ? suspendedText : t.activeRateLimited}
         </div>
       )}
     </>
   );
 }
 
-/** The provider's own age. Codex keeps its freshness wording and tones; Claude says when it is not live. */
+/** The provider's own age. Codex keeps its freshness wording and tones; source-backed providers say when not live. */
 function ProviderAge({ provider, tray }: { provider: ProviderDashboard; tray: TrayStatusModel }) {
   const { t, now } = useApp();
-  if (provider.provider !== "claude") {
+  if (provider.provider === "codex") {
     if (provider.usage.capturedAtMs === null) return null;
     const fresh = freshnessView(tray, now, t);
     return <span className={`fresh fresh-${fresh.tone}`}>{fresh.text}</span>;

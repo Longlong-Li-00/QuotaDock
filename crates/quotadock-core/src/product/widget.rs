@@ -149,6 +149,7 @@ fn short_label(provider: &str) -> &'static str {
     match provider {
         "codex" => "C",
         "claude" => "A",
+        "gemini" => "G",
         _ => "?",
     }
 }
@@ -156,13 +157,26 @@ fn short_label(provider: &str) -> &'static str {
 /// Builds the widget view from the tray model. `claude_updated_at_ms` is the time of the newest
 /// Claude observation (the Codex time is in the tray model). Resets stay "missing" until `with_resets`.
 pub fn build_view(tray: &TrayStatusModel, claude_updated_at_ms: Option<i64>, settings: &AppSettings, now_ms: i64) -> WidgetView {
+    build_view_with_updates(tray, &[("claude", claude_updated_at_ms)], settings, now_ms)
+}
+
+/// Builds the widget view with per-provider update timestamps for non-Codex providers.
+pub fn build_view_with_updates(
+    tray: &TrayStatusModel,
+    updated_by_provider: &[(&str, Option<i64>)],
+    settings: &AppSettings,
+    now_ms: i64,
+) -> WidgetView {
     let lang = settings.effective_language();
     let providers: Vec<WidgetProvider> = tray
         .providers
         .iter()
         .map(|line| match line.provider {
             "codex" => codex_provider(tray, line, lang),
-            _ => other_provider(tray, line, claude_updated_at_ms),
+            id => {
+                let updated = updated_by_provider.iter().find(|(p, _)| *p == id).and_then(|(_, t)| *t);
+                other_provider(tray, line, updated)
+            }
         })
         .collect();
     let w = &settings.desktop_widget;
@@ -182,9 +196,23 @@ pub fn build_view(tray: &TrayStatusModel, claude_updated_at_ms: Option<i64>, set
 }
 
 /// Adds each provider's resets from the `WindowStatus` values the dashboard shows.
-pub fn with_resets(mut view: WidgetView, codex: &[WindowStatus], claude: &[WindowStatus]) -> WidgetView {
+pub fn with_resets(view: WidgetView, codex: &[WindowStatus], claude: &[WindowStatus]) -> WidgetView {
+    with_all_resets(view, codex, claude, &[])
+}
+
+pub fn with_all_resets(
+    mut view: WidgetView,
+    codex: &[WindowStatus],
+    claude: &[WindowStatus],
+    gemini: &[WindowStatus],
+) -> WidgetView {
     for p in &mut view.providers {
-        let windows = if p.id == "codex" { codex } else { claude };
+        let windows = match p.id {
+            "codex" => codex,
+            "claude" => claude,
+            "gemini" => gemini,
+            _ => &[],
+        };
         let reset = |t: WindowType| WidgetReset::of(windows.iter().find(|w| w.window_type == t));
         p.five_hour_reset = reset(WindowType::FiveHour);
         p.weekly_reset = reset(WindowType::Weekly);
@@ -378,7 +406,11 @@ pub struct WidgetRows {
 impl WidgetRows {
     /// A provider that is off counts for nothing, whatever its own 5-hour switch says.
     pub fn of(s: &AppSettings) -> Self {
-        let on = [(s.codex.enabled, s.codex.show_five_hour), (s.claude.enabled, s.claude.show_five_hour)];
+        let on = [
+            (s.codex.enabled, s.codex.show_five_hour),
+            (s.claude.enabled, s.claude.show_five_hour),
+            (s.gemini.enabled, s.gemini.show_five_hour),
+        ];
         Self { providers: on.iter().filter(|p| p.0).count(), five_hour: on.iter().filter(|p| p.0 && p.1).count() }
     }
 }
@@ -390,7 +422,7 @@ impl WidgetRows {
 /// 60 (name 16, value 28, reset 16) plus 16 for its 5-hour line, and 17 between two providers
 /// (margin 8, divider 1, padding 8). No provider turned on: only the one-line hint (16 + 2 + 20).
 pub fn widget_size(mode: WidgetMode, rows: WidgetRows) -> (f64, f64) {
-    let (n, five) = (rows.providers.min(2) as f64, rows.five_hour.min(2) as f64);
+    let (n, five) = (rows.providers.min(3) as f64, rows.five_hour.min(3) as f64);
     match mode {
         _ if rows.providers == 0 => (224.0, 38.0),
         WidgetMode::Compact => (224.0, 38.0 + 24.0 * n),
@@ -568,7 +600,7 @@ pub const CUSTOM_ICON_MAX_BYTES: u64 = 256 * 1024;
 /// can run no script and load nothing.
 pub fn custom_icons(data_dir: &Path) -> BTreeMap<&'static str, String> {
     let mut out = BTreeMap::new();
-    for id in ["codex", "claude"] {
+    for id in ["codex", "claude", "gemini"] {
         for (ext, mime) in [("svg", "image/svg+xml"), ("png", "image/png")] {
             let path = data_dir.join("icons").join(format!("{id}.{ext}"));
             let Ok(meta) = std::fs::metadata(&path) else { continue };

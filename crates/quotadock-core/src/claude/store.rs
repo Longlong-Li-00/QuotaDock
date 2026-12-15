@@ -63,16 +63,28 @@ pub fn open_instances(conn: &Connection, provider: &str, account: Option<&str>) 
 /// Stores one observation and its derived instance/event changes atomically. Instances of another
 /// account are closed first (identity changes never mix quota periods).
 pub fn ingest(conn: &mut Connection, obs: &ClaudeObservation, account: Option<&str>, now_ms: i64) -> rusqlite::Result<IngestResult> {
+    ingest_for_provider(conn, PROVIDER_CLAUDE, obs, account, now_ms)
+}
+
+/// Provider-neutral ingestion into Migration v5 tables (`provider_snapshots`, `provider_windows`,
+/// `provider_window_instances`, `provider_events`). Used by Claude and Gemini.
+pub fn ingest_for_provider(
+    conn: &mut Connection,
+    provider: &str,
+    obs: &ClaudeObservation,
+    account: Option<&str>,
+    now_ms: i64,
+) -> rusqlite::Result<IngestResult> {
     let tx = conn.transaction()?;
     tx.execute(
         "UPDATE provider_window_instances SET status = 'closed' WHERE provider = ?1 AND status = 'open' AND NOT (account_fingerprint IS ?2)",
-        params![PROVIDER_CLAUDE, account],
+        params![provider, account],
     )?;
     tx.execute(
         "INSERT INTO provider_snapshots (provider, captured_at_ms, received_at_ms, source, source_version, account_fingerprint, billing, availability, raw_sanitized_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'unknown', ?8)",
         params![
-            PROVIDER_CLAUDE,
+            provider,
             obs.captured_at_ms,
             now_ms,
             obs.source.as_str(),
@@ -83,8 +95,8 @@ pub fn ingest(conn: &mut Connection, obs: &ClaudeObservation, account: Option<&s
         ],
     )?;
     let snapshot_id = tx.last_insert_rowid();
-    let open = open_instances(&tx, PROVIDER_CLAUDE, account)?;
-    let t = tracker::track(&open, obs, account, snapshot_id);
+    let open = open_instances(&tx, provider, account)?;
+    let t = tracker::track_for_provider(provider, &open, obs, account, snapshot_id);
     for key in &t.closed {
         tx.execute("UPDATE provider_window_instances SET status = 'closed' WHERE instance_key = ?1", params![key])?;
     }
@@ -93,7 +105,7 @@ pub fn ingest(conn: &mut Connection, obs: &ClaudeObservation, account: Option<&s
         tx.execute(
             "INSERT OR IGNORE INTO provider_window_instances (instance_key, provider, account_fingerprint, window_key, opened_at_ms, first_snapshot_id, last_snapshot_id, resets_at_ms, status)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, 'open')",
-            params![key, PROVIDER_CLAUDE, account, window_key, obs.captured_at_ms, snapshot_id, resets],
+            params![key, provider, account, window_key, obs.captured_at_ms, snapshot_id, resets],
         )?;
     }
     for (key, resets) in &t.reset_updates {
@@ -126,18 +138,18 @@ pub fn ingest(conn: &mut Connection, obs: &ClaudeObservation, account: Option<&s
         let scope = e.window_key.as_ref().and_then(|wk| t.instance_for.iter().find(|(k, _)| k == wk).map(|(_, i)| i.clone()));
         let key = format!(
             "{}|{}|{snapshot_id}",
-            scope.unwrap_or_else(|| format!("claude|{}", e.window_key.clone().unwrap_or_default())),
+            scope.unwrap_or_else(|| format!("{provider}|{}", e.window_key.clone().unwrap_or_default())),
             e.event_type
         );
         let previous: Option<i64> = tx.query_row(
             "SELECT MAX(id) FROM provider_snapshots WHERE provider = ?1 AND id < ?2",
-            params![PROVIDER_CLAUDE, snapshot_id],
+            params![provider, snapshot_id],
             |r| r.get(0),
         )?;
         tx.execute(
             "INSERT OR IGNORE INTO provider_events (event_key, provider, window_key, event_type, visibility, observed_at_ms, previous_snapshot_id, current_snapshot_id, confidence, evidence_json, created_at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![key, PROVIDER_CLAUDE, e.window_key, e.event_type, e.visibility, obs.captured_at_ms, previous, snapshot_id, e.confidence, e.evidence.to_string(), now_ms],
+            params![key, provider, e.window_key, e.event_type, e.visibility, obs.captured_at_ms, previous, snapshot_id, e.confidence, e.evidence.to_string(), now_ms],
         )?;
         if tx.changes() > 0 {
             event_ids.push(tx.last_insert_rowid());
@@ -334,18 +346,32 @@ pub fn event_views_before(
     limit: usize,
     hide_five_hour: bool,
 ) -> rusqlite::Result<Vec<crate::storage::derived::EventView>> {
+    event_views_before_provider(conn, PROVIDER_CLAUDE, "claude-observer-v1", include_diagnostic, before_ms, limit, hide_five_hour)
+}
+
+/// Provider-neutral events as `EventView`s for the merged timeline (id negated to stay distinct from
+/// Codex's `quota_events` ids).
+pub fn event_views_before_provider(
+    conn: &Connection,
+    provider: &str,
+    classifier_version: &str,
+    include_diagnostic: bool,
+    before_ms: Option<i64>,
+    limit: usize,
+    hide_five_hour: bool,
+) -> rusqlite::Result<Vec<crate::storage::derived::EventView>> {
     let mut stmt = conn.prepare(
         "SELECT id, event_key, window_key, event_type, visibility, observed_at_ms, previous_snapshot_id, current_snapshot_id, confidence, evidence_json
          FROM provider_events WHERE provider = ?1 AND (?2 OR visibility = 'user') AND (?4 IS NULL OR observed_at_ms < ?4)
            AND (NOT ?5 OR window_key IS NOT 'five_hour')
          ORDER BY observed_at_ms DESC, id DESC LIMIT ?3",
     )?;
-    stmt.query_map(params![PROVIDER_CLAUDE, include_diagnostic, limit as i64, before_ms, hide_five_hour], |r| {
+    stmt.query_map(params![provider, include_diagnostic, limit as i64, before_ms, hide_five_hour], |r| {
         Ok(crate::storage::derived::EventView {
             id: -r.get::<_, i64>(0)?,
-            provider: PROVIDER_CLAUDE.into(),
+            provider: provider.into(),
             event_key: r.get(1)?,
-            classifier_version: "claude-observer-v1".into(),
+            classifier_version: classifier_version.into(),
             window_type: r.get(2)?,
             event_type: r.get(3)?,
             visibility: r.get(4)?,

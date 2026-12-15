@@ -206,12 +206,14 @@ function Arc({ ring, value, tone, inner = false }: { ring: { r: number; w: numbe
   );
 }
 
-/** QuotaDock's own plain icons (no company's mark): code brackets for Codex, a speech bubble for Claude. */
+/** QuotaDock's own plain icons (no company's mark): code brackets for Codex, a speech bubble for Claude, a four-point sparkle for Gemini. */
 function BuiltInIcon({ id }: { id: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
       {id === "codex" ? (
         <path d="M8 7l-5 5 5 5M16 7l5 5-5 5" />
+      ) : id === "gemini" ? (
+        <path d="M12 3c1.5 5.2 3.8 7.5 9 9-5.2 1.5-7.5 3.8-9 9-1.5-5.2-3.8-7.5-9-9 5.2-1.5 7.5-3.8 9-9z" />
       ) : (
         <path d="M12 4c4.4 0 8 3 8 7s-3.6 7-8 7c-1 0-2-.15-2.9-.45L5 19l1.1-3.3C4.8 14.4 4 12.8 4 11c0-4 3.6-7 8-7z" />
       )}

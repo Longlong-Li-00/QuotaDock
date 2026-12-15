@@ -50,6 +50,8 @@ pub struct NotificationSettings {
     pub provider_errors: bool,
     /// Claude reminders (the fields above are Codex's, kept for compatibility with saved settings).
     pub claude: ClaudeNotificationSettings,
+    /// Gemini (Antigravity) reminders.
+    pub gemini: GeminiNotificationSettings,
 }
 
 /// Same defaults as Codex: weekly reminders on, 5-hour off, refresh notices off. The Claude forecast
@@ -64,6 +66,22 @@ pub struct ClaudeNotificationSettings {
 }
 
 impl Default for ClaudeNotificationSettings {
+    fn default() -> Self {
+        Self { weekly_quota: true, five_hour_quota: false, forecast_weekly: false, allowance_refresh: false }
+    }
+}
+
+/// Same defaults as Claude: weekly reminders on, 5-hour/forecast/refresh off by default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GeminiNotificationSettings {
+    pub weekly_quota: bool,
+    pub five_hour_quota: bool,
+    pub forecast_weekly: bool,
+    pub allowance_refresh: bool,
+}
+
+impl Default for GeminiNotificationSettings {
     fn default() -> Self {
         Self { weekly_quota: true, five_hour_quota: false, forecast_weekly: false, allowance_refresh: false }
     }
@@ -113,6 +131,21 @@ impl ClaudeSettings {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GeminiSettings {
+    /// Show and monitor Gemini (Antigravity CLI `agy usage --json`).
+    pub enabled: bool,
+    /// Same as `CodexSettings::show_five_hour`.
+    pub show_five_hour: bool,
+}
+
+impl Default for GeminiSettings {
+    fn default() -> Self {
+        Self { enabled: true, show_five_hour: true }
+    }
+}
+
 impl Default for NotificationSettings {
     fn default() -> Self {
         Self {
@@ -126,6 +159,7 @@ impl Default for NotificationSettings {
             allowance_refresh: false,
             provider_errors: true,
             claude: ClaudeNotificationSettings::default(),
+            gemini: GeminiNotificationSettings::default(),
         }
     }
 }
@@ -194,6 +228,7 @@ pub struct AppSettings {
     pub notifications: NotificationSettings,
     pub codex: CodexSettings,
     pub claude: ClaudeSettings,
+    pub gemini: GeminiSettings,
     pub desktop_widget: DesktopWidgetSettings,
 }
 
@@ -209,6 +244,7 @@ impl Default for AppSettings {
             notifications: NotificationSettings::default(),
             codex: CodexSettings::default(),
             claude: ClaudeSettings::default(),
+            gemini: GeminiSettings::default(),
             desktop_widget: DesktopWidgetSettings::default(),
         }
     }

@@ -1,13 +1,35 @@
 import { useEffect, useState } from "react";
 import { version } from "../../package.json";
 import { backend } from "../api/backend.ts";
-import type { AppSettings, ClaudeNotificationSettings, ClaudeSettings, CodexSettings, DesktopWidgetSettings, LanguagePref, NotificationSettings, ThemePref, WidgetMode } from "../api/types.ts";
+import type {
+  AppSettings,
+  ClaudeNotificationSettings,
+  ClaudeSettings,
+  CodexSettings,
+  DesktopWidgetSettings,
+  GeminiNotificationSettings,
+  GeminiSettings,
+  LanguagePref,
+  NotificationSettings,
+  ThemePref,
+  WidgetMode,
+} from "../api/types.ts";
 import { useApp } from "../context.ts";
 import { Pill, Section, Toggle } from "../components/common.tsx";
 import { ClaudeIntegrationPanel, ClaudeOffDialog } from "../components/ClaudeIntegration.tsx";
 import { ForecastCard } from "../components/ForecastCard.tsx";
 import { agoText } from "../model/present.ts";
-import { enabledReminderCount, withApp, withClaude, withClaudeNotifications, withCodex, withNotifications, withWidget } from "../model/settings.ts";
+import {
+  enabledReminderCount,
+  withApp,
+  withClaude,
+  withClaudeNotifications,
+  withCodex,
+  withGemini,
+  withGeminiNotifications,
+  withNotifications,
+  withWidget,
+} from "../model/settings.ts";
 import { lookup } from "../i18n/index.ts";
 
 export function Settings() {
@@ -22,6 +44,8 @@ export function Settings() {
   const setC = (patch: Partial<ClaudeSettings>) => saveSettings(withClaude(s, patch));
   const setCN = (patch: Partial<ClaudeNotificationSettings>) => saveSettings(withClaudeNotifications(s, patch));
   const setCodex = (patch: Partial<CodexSettings>) => saveSettings(withCodex(s, patch));
+  const setG = (patch: Partial<GeminiSettings>) => saveSettings(withGemini(s, patch));
+  const setGN = (patch: Partial<GeminiNotificationSettings>) => saveSettings(withGeminiNotifications(s, patch));
   const setW = (patch: Partial<DesktopWidgetSettings>) => saveSettings(withWidget(s, patch));
   const w = s.desktopWidget;
   // §46: turning Claude off must not leave QuotaDock's status-line bridge in Claude Code's settings.
@@ -47,7 +71,9 @@ export function Settings() {
   const n = s.notifications;
   const codex = dashboard?.providers.find((p) => p.provider === "codex");
   const claude = dashboard?.providers.find((p) => p.provider === "claude");
+  const gemini = dashboard?.providers.find((p) => p.provider === "gemini");
   const claudeState = claude?.source?.state;
+  const geminiState = gemini?.source?.state;
   return (
     <div className="settings">
       <Section title={t.secGeneral}>
@@ -102,9 +128,17 @@ export function Settings() {
             <ClaudeOffDialog onCancel={() => setClaudeOff("idle")} onConfirm={() => void confirmClaudeOff()} busy={claudeOff === "busy"} error={claudeOffError} />
           )}
         </div>
+        <div className="provider-setting">
+          <div className="ps-head">
+            <strong>Gemini</strong>
+            {s.gemini.enabled && geminiState && geminiState !== "live" && <Pill tone="neutral">{lookup(t, `state_${geminiState}`, geminiState)}</Pill>}
+          </div>
+          <Toggle label={t.providerEnabled} help={t.geminiEnabledHelp} checked={s.gemini.enabled} onChange={(v) => void setG({ enabled: v })} />
+          {s.gemini.enabled && <Toggle label={t.showFiveHour} help={t.showFiveHourHelpGemini} checked={s.gemini.showFiveHour} onChange={(v) => void setG({ showFiveHour: v })} />}
+        </div>
       </Section>
 
-      {(s.codex.enabled || s.claude.enabled) && (
+      {(s.codex.enabled || s.claude.enabled || s.gemini.enabled) && (
         <Section title={t.secNotifications}>
           <details className="disclosure">
             <summary>
@@ -132,6 +166,15 @@ export function Settings() {
                 {s.claude.showFiveHour && <Toggle label={t.nClaudeFiveHour} help={t.nFiveHourQuotaHelp} checked={n.claude.fiveHourQuota} onChange={(v) => setCN({ fiveHourQuota: v })} />}
                 <Toggle label={t.nClaudeForecast} help={t.nClaudeForecastHelp} checked={n.claude.forecastWeekly} onChange={(v) => setCN({ forecastWeekly: v })} />
                 <Toggle label={t.nClaudeAllowance} help={s.claude.showFiveHour ? t.nAllowanceHelp : t.nAllowanceHelpWeekly} checked={n.claude.allowanceRefresh} onChange={(v) => setCN({ allowanceRefresh: v })} />
+              </>
+            )}
+            {s.gemini.enabled && (
+              <>
+                <div className="group-title">{t.nGroupGemini}</div>
+                <Toggle label={t.nGeminiWeekly} help={t.nWeeklyQuotaHelp} checked={n.gemini.weeklyQuota} onChange={(v) => setGN({ weeklyQuota: v })} />
+                {s.gemini.showFiveHour && <Toggle label={t.nGeminiFiveHour} help={t.nFiveHourQuotaHelp} checked={n.gemini.fiveHourQuota} onChange={(v) => setGN({ fiveHourQuota: v })} />}
+                <Toggle label={t.nGeminiForecast} help={t.nGeminiForecastHelp} checked={n.gemini.forecastWeekly} onChange={(v) => setGN({ forecastWeekly: v })} />
+                <Toggle label={t.nGeminiAllowance} help={s.gemini.showFiveHour ? t.nAllowanceHelp : t.nAllowanceHelpWeekly} checked={n.gemini.allowanceRefresh} onChange={(v) => setGN({ allowanceRefresh: v })} />
               </>
             )}
           </details>
@@ -173,6 +216,7 @@ export function Settings() {
           </>
         )}
         {s.claude.enabled && <div className="help">{t.claudeCadence}</div>}
+        {s.gemini.enabled && <div className="help">{t.geminiCadence}</div>}
         {s.codex.enabled && (
           <div className="kv">
             <span className="k">{t.sourceLabel} · Codex</span>
@@ -187,8 +231,17 @@ export function Settings() {
             </span>
           </div>
         )}
+        {s.gemini.enabled && gemini?.source?.lastUpdateMs != null && (
+          <div className="kv">
+            <span className="k">{t.sourceLabel} · Gemini</span>
+            <span className="v">
+              {t.sourceGeminiCli} · {t.lastUpdatedAgo(agoText(gemini.source.lastUpdateMs, now, t))}
+            </span>
+          </div>
+        )}
         {codex && codex.forecasts.length > 0 && <ForecastCard forecasts={codex.forecasts} title="Codex" />}
         {claude && claude.forecasts.length > 0 && <ForecastCard forecasts={claude.forecasts} title="Claude" />}
+        {gemini && gemini.forecasts.length > 0 && <ForecastCard forecasts={gemini.forecasts} title="Gemini" />}
         <div className="actions">
           <button type="button" className="btn" onClick={() => void backend.openDataFolder()}>
             {t.openDataFolder}

@@ -170,13 +170,18 @@ pub fn load_history(
 /// Adds Claude series (provider-neutral tables) to `data`, over the same range and resolution.
 /// Segments are window instances: the chart never connects two quota periods.
 pub fn append_claude(conn: &Connection, data: &mut HistoryData) -> rusqlite::Result<()> {
-    use crate::claude::model::PROVIDER_CLAUDE;
+    append_provider(conn, data, crate::claude::model::PROVIDER_CLAUDE)
+}
+
+/// Adds a provider-neutral series (Claude or Gemini) to `data`, over the same range and resolution.
+/// Segments are window instances: the chart never connects two quota periods.
+pub fn append_provider(conn: &Connection, data: &mut HistoryData, provider: &'static str) -> rusqlite::Result<()> {
     use crate::claude::store;
     let gap_ms = data.resolution_ms.map(|r| 3 * r).unwrap_or(0).max(45 * 60_000);
     for (key, wt) in [("five_hour", WindowType::FiveHour), ("weekly", WindowType::Weekly)] {
         let mut instances: Vec<String> = Vec::new();
         let mut pts: Vec<HistoryPoint> = Vec::new();
-        for (t, used, instance) in store::window_series(conn, PROVIDER_CLAUDE, key, data.from_ms)? {
+        for (t, used, instance) in store::window_series(conn, provider, key, data.from_ms)? {
             if t > data.to_ms {
                 continue;
             }
@@ -199,12 +204,12 @@ pub fn append_claude(conn: &Connection, data: &mut HistoryData) -> rusqlite::Res
         for k in 1..pts.len() {
             pts[k].gap_before = pts[k].t - pts[k - 1].t > gap_ms;
         }
-        data.series.push(HistorySeries { provider: PROVIDER_CLAUDE, window_type: wt, points: pts });
+        data.series.push(HistorySeries { provider, window_type: wt, points: pts });
     }
-    for e in store::events(conn, PROVIDER_CLAUDE, false, 500)? {
+    for e in store::events(conn, provider, false, 500)? {
         if e.observed_at_ms >= data.from_ms && e.observed_at_ms <= data.to_ms {
             data.markers.push(HistoryMarker {
-                provider: PROVIDER_CLAUDE,
+                provider,
                 t: e.observed_at_ms,
                 window_type: e.window_key.clone(),
                 event_type: e.event_type.clone(),

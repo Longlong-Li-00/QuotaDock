@@ -457,7 +457,7 @@ async fn widget_resets_are_the_ones_the_dashboard_shows() {
     e.rt.claude.run_active(&e.core, now_ms()).await.unwrap().expect("claude stored");
     let view = e.rt.widget_view().unwrap();
     let dash = e.rt.dashboard().await.unwrap();
-    assert_eq!(view.providers.len(), 2);
+    assert_eq!(view.providers.len(), 3);
     for p in &view.providers {
         let windows = &dash.providers.iter().find(|d| d.provider == p.id).unwrap().usage.windows;
         let shown = |t: WindowType| WidgetReset::of(windows.iter().find(|w| w.window_type == t));
@@ -717,13 +717,13 @@ async fn codex_off_leaves_every_surface_and_keeps_its_history() {
     e.rt.claude.run_active(&e.core, now_ms()).await.unwrap().expect("claude stored");
     let has_codex_series = |e: &Env| e.rt.history(HistoryRange::Day).unwrap().unwrap().series.iter().any(|s| s.provider == "codex");
     let on = e.rt.tray_status().unwrap();
-    assert_eq!(ids(&on), vec!["codex", "claude"]);
+    assert_eq!(ids(&on), vec!["codex", "claude", "gemini"]);
     assert_eq!(on.severity, Severity::Critical);
     assert!(has_codex_series(&e));
 
     e.settings(|s| s.codex.enabled = false);
     let off = e.rt.tray_status().unwrap();
-    assert_eq!(ids(&off), vec!["claude"]);
+    assert_eq!(ids(&off), vec!["claude", "gemini"]);
     assert_eq!(off.severity, off.providers[0].severity, "only Claude's own level; Codex no longer raises the tray icon");
     assert!(off.severity < Severity::Critical);
     assert_eq!((off.availability, off.five_hour_remaining, off.weekly_remaining), (None, None, None));
@@ -731,14 +731,14 @@ async fn codex_off_leaves_every_surface_and_keeps_its_history() {
     assert!(off.updated_at_ms.is_some(), "the header follows Claude's data");
     assert_eq!(off.freshness, Freshness::Fresh);
     assert!(off.tooltip_lines.iter().all(|l| !l.contains("Codex")), "{:?}", off.tooltip_lines);
-    assert_eq!(e.rt.widget_view().unwrap().providers.iter().map(|p| p.id).collect::<Vec<_>>(), vec!["claude"]);
+    assert_eq!(e.rt.widget_view().unwrap().providers.iter().map(|p| p.id).collect::<Vec<_>>(), vec!["claude", "gemini"]);
     let dash = e.rt.dashboard().await.unwrap();
-    assert_eq!(dash.providers.iter().map(|p| p.provider).collect::<Vec<_>>(), vec!["claude"]);
+    assert_eq!(dash.providers.iter().map(|p| p.provider).collect::<Vec<_>>(), vec!["claude", "gemini"]);
     assert!(!has_codex_series(&e));
 
     // Turned on again: nothing was deleted.
     e.settings(|s| s.codex.enabled = true);
-    assert_eq!(ids(&e.rt.tray_status().unwrap()), vec!["codex", "claude"]);
+    assert_eq!(ids(&e.rt.tray_status().unwrap()), vec!["codex", "claude", "gemini"]);
     assert!(has_codex_series(&e));
 }
 
@@ -748,6 +748,7 @@ fn both_providers_off_is_a_quiet_empty_state() {
     e.settings(|s| {
         s.codex.enabled = false;
         s.claude.enabled = false;
+        s.gemini.enabled = false;
     });
     let t = e.rt.tray_status().unwrap();
     assert!(t.providers.is_empty());
@@ -991,12 +992,13 @@ fn poll_with(events: Vec<NewEvent>) -> PollOutcome {
 fn widget_rows_count_only_providers_that_are_on() {
     let rows = |codex: (bool, bool), claude: (bool, bool)| {
         let mut s = AppSettings::default();
+        s.gemini.enabled = false;
         (s.codex.enabled, s.codex.show_five_hour) = codex;
         (s.claude.enabled, s.claude.show_five_hour) = claude;
         let r = WidgetRows::of(&s);
         (r.providers, r.five_hour)
     };
-    assert_eq!(WidgetRows::of(&AppSettings::default()), WidgetRows { providers: 2, five_hour: 2 });
+    assert_eq!(WidgetRows::of(&AppSettings::default()), WidgetRows { providers: 3, five_hour: 3 });
     assert_eq!(rows((true, false), (true, true)), (2, 1));
     assert_eq!(rows((true, false), (true, false)), (2, 0));
     assert_eq!(rows((false, true), (true, false)), (1, 0), "Codex off: its own switch counts for nothing");
@@ -1028,7 +1030,10 @@ async fn hidden_five_hour_leaves_the_views_but_not_the_data_or_the_other_provide
     assert_eq!(t.five_hour_remaining, Some(3.0), "the number stays in the model, like the widget's");
 
     let v = e.rt.widget_view().unwrap();
-    assert_eq!(v.providers.iter().map(|p| (p.id, p.show_five_hour)).collect::<Vec<_>>(), vec![("codex", false), ("claude", true)]);
+    assert_eq!(
+        v.providers.iter().map(|p| (p.id, p.show_five_hour)).collect::<Vec<_>>(),
+        vec![("codex", false), ("claude", true), ("gemini", true)]
+    );
     assert_eq!(serde_json::to_value(&v).unwrap()["providers"][0]["showFiveHour"], false);
 
     let dash = e.rt.dashboard().await.unwrap();
@@ -1068,6 +1073,7 @@ async fn hidden_claude_five_hour_is_silent_too() {
     e.settings(|s| {
         s.language = LanguagePref::En;
         s.codex.enabled = false;
+        s.gemini.enabled = false;
         s.claude.show_five_hour = false;
     });
     let t = e.rt.tray_status().unwrap();

@@ -7,6 +7,7 @@ use super::claude_auth;
 use super::claude_view;
 use super::dashboard::{DashboardDto, ProviderDashboard, ProviderHealth, compatibility_mode, health_from};
 use super::facts::{MonitorFacts, load_facts};
+use super::gemini_view;
 use super::history::{self, HistoryData, HistoryRange, load_history};
 use super::notifications::{self, Candidate, Notification, NotifyInput, SqliteStore, WindowRuleInput};
 use super::settings::{AppSettings, Lang, NotificationSettings, load_settings, save_settings};
@@ -23,6 +24,8 @@ use crate::claude::statusline;
 use crate::claude::store::{self as claude_store, ProviderEventRow, StoredObservation};
 use crate::codex::provider::PollStatus;
 use crate::commands::{self, CurrentUsage};
+use crate::gemini::model::PROVIDER_GEMINI;
+use crate::gemini::monitor::{GeminiMonitor, GeminiStatus};
 use crate::pipeline::{CoreError, PollOutcome, QuotaDockCore};
 use crate::platform::health::{self, GapChange, GapTracker, HealthLog};
 use crate::polling::{PollingHandle, RefreshDecision};
@@ -43,6 +46,7 @@ pub struct AfterPoll {
 pub struct ProductRuntime {
     pub core: Arc<QuotaDockCore>,
     pub claude: ClaudeMonitor,
+    pub gemini: GeminiMonitor,
     polling: OnceLock<PollingHandle>,
     paused: AtomicBool,
     settings: Mutex<AppSettings>,
@@ -83,6 +87,13 @@ struct ClaudeSnapshot {
     forecasts: Vec<UsageForecast>,
 }
 
+/// What the Gemini rules, tray and card need (local reads only; no CLI call).
+struct GeminiSnapshot {
+    status: GeminiStatus,
+    latest: Option<StoredObservation>,
+    forecasts: Vec<UsageForecast>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeIntegrationView {
@@ -116,6 +127,9 @@ fn rule_settings(settings: &AppSettings) -> NotificationSettings {
     if !settings.claude.show_five_hour {
         n.claude.five_hour_quota = false;
     }
+    if !settings.gemini.show_five_hour {
+        n.gemini.five_hour_quota = false;
+    }
     n
 }
 
@@ -124,7 +138,11 @@ fn rule_settings(settings: &AppSettings) -> NotificationSettings {
 fn strip_hidden_five_hour(dashboard: &mut DashboardDto) {
     let settings = &dashboard.settings;
     for p in &mut dashboard.providers {
-        let show = if p.provider == PROVIDER_CODEX { settings.codex.show_five_hour } else { settings.claude.show_five_hour };
+        let show = match p.provider {
+            PROVIDER_CODEX => settings.codex.show_five_hour,
+            PROVIDER_GEMINI => settings.gemini.show_five_hour,
+            _ => settings.claude.show_five_hour,
+        };
         if !show {
             p.usage.windows.retain(|w| w.window_type != WindowType::FiveHour);
             p.forecasts.retain(|f| f.window_type != WindowType::FiveHour);
@@ -162,6 +180,11 @@ impl ProductRuntime {
 
     /// With an explicit Claude monitor (tests use a private bridge folder and a fake CLI).
     pub fn with_claude(core: Arc<QuotaDockCore>, claude: ClaudeMonitor) -> Result<Arc<Self>, CoreError> {
+        let data_dir = core.database_info().path.parent().map(PathBuf::from).unwrap_or_default();
+        Self::with_monitors(core, claude, GeminiMonitor::new(&data_dir))
+    }
+
+    pub fn with_monitors(core: Arc<QuotaDockCore>, claude: ClaudeMonitor, gemini: GeminiMonitor) -> Result<Arc<Self>, CoreError> {
         let settings = core.with_db(load_settings)?;
         let data_dir = core.database_info().path.parent().map(PathBuf::from).unwrap_or_default();
         let display = statusline::BridgeDisplay { show_five_hour: settings.claude.show_five_hour };
@@ -169,6 +192,7 @@ impl ProductRuntime {
         Ok(Arc::new(Self {
             core,
             claude,
+            gemini,
             polling: OnceLock::new(),
             paused: AtomicBool::new(false),
             settings: Mutex::new(settings),
@@ -444,12 +468,25 @@ impl ProductRuntime {
         Ok(Some(ClaudeSnapshot { status, latest, forecasts }))
     }
 
-    /// Merges both providers' candidates of this evaluation into at most one notification.
+    fn gemini_snapshot(&self, settings: &AppSettings, now: i64) -> Result<Option<GeminiSnapshot>, CoreError> {
+        if !settings.gemini.enabled {
+            return Ok(None);
+        }
+        let status = self.gemini.status(&self.core, true, self.is_paused(), now)?;
+        let latest = self.core.with_db(|c| claude_store::latest(c, PROVIDER_GEMINI))?;
+        let forecasts = self.core.with_db(|c| gemini_view::forecasts(c, latest.as_ref(), &self.core.analytics, now))?;
+        Ok(Some(GeminiSnapshot { status, latest, forecasts }))
+    }
+
+    /// Merges all providers' candidates of this evaluation into at most one notification.
+    #[allow(clippy::too_many_arguments)]
     fn decide(
         &self,
         mut candidates: Vec<Candidate>,
         claude: Option<&ClaudeSnapshot>,
         claude_events: &[ProviderEventRow],
+        gemini: Option<&GeminiSnapshot>,
+        gemini_events: &[ProviderEventRow],
         settings: &AppSettings,
         now: i64,
     ) -> Result<Option<(Notification, i64)>, CoreError> {
@@ -459,6 +496,10 @@ impl ProductRuntime {
             if let Some(cl) = claude {
                 let inputs = claude_view::window_inputs(cl.latest.as_ref(), &cl.forecasts, now);
                 candidates.extend(claude_view::evaluate(&inputs, claude_events, &rules.claude, lang, &SqliteStore(conn)));
+            }
+            if let Some(gm) = gemini {
+                let inputs = gemini_view::window_inputs(gm.latest.as_ref(), &gm.forecasts, now);
+                candidates.extend(gemini_view::evaluate(&inputs, gemini_events, &rules.gemini, lang, &SqliteStore(conn)));
             }
             candidates.sort_by_key(|c| c.priority);
             let Some(n) = notifications::aggregate(candidates, lang) else { return Ok(None) };
@@ -474,12 +515,13 @@ impl ProductRuntime {
         facts: &MonitorFacts,
         codex_risk: Option<Risk>,
         claude: Option<&ClaudeSnapshot>,
+        gemini: Option<&GeminiSnapshot>,
         settings: &AppSettings,
         now: i64,
     ) -> TrayStatusModel {
         let lang = settings.effective_language();
         let rules = rule_settings(settings);
-        let base = if settings.codex.enabled {
+        let mut model = if settings.codex.enabled {
             derive_tray_status(&TrayInput {
                 facts,
                 paused: self.is_paused(),
@@ -492,16 +534,31 @@ impl ProductRuntime {
         } else {
             without_codex(self.is_paused(), lang)
         };
-        match claude {
-            Some(cl) => {
-                let mut line = claude_view::tray_line(&cl.status, cl.latest.as_ref(), weekly_risk(&cl.forecasts), &rules.claude, lang, now);
-                line.show_five_hour = settings.claude.show_five_hour;
-                let live = line.live;
-                let model = with_provider(base, line, lang);
-                if settings.codex.enabled { model } else { with_update_time(model, cl.status.last_update_ms, live, now) }
+        let mut latest_other: Option<(i64, bool)> = None;
+        if let Some(cl) = claude {
+            let mut line = claude_view::tray_line(&cl.status, cl.latest.as_ref(), weekly_risk(&cl.forecasts), &rules.claude, lang, now);
+            line.show_five_hour = settings.claude.show_five_hour;
+            if let Some(t) = cl.status.last_update_ms {
+                latest_other = Some((t, line.live));
             }
-            None => base,
+            model = with_provider(model, line, lang);
         }
+        if let Some(gm) = gemini {
+            let mut line = gemini_view::tray_line(&gm.status, gm.latest.as_ref(), weekly_risk(&gm.forecasts), &rules.gemini, lang, now);
+            line.show_five_hour = settings.gemini.show_five_hour;
+            if let Some(t) = gm.status.last_update_ms
+                && latest_other.is_none_or(|(prev, _)| t > prev)
+            {
+                latest_other = Some((t, line.live));
+            }
+            model = with_provider(model, line, lang);
+        }
+        if !settings.codex.enabled
+            && let Some((t, live)) = latest_other
+        {
+            model = with_update_time(model, Some(t), live, now);
+        }
+        model
     }
 
     /// Evaluates notification rules for this Codex poll (at most one notification) and the tray.
@@ -538,8 +595,9 @@ impl ProductRuntime {
             vec![]
         };
         let claude = self.claude_snapshot(&settings, now)?;
-        let notification = self.decide(codex, claude.as_ref(), &[], &settings, now)?;
-        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), &settings, now);
+        let gemini = self.gemini_snapshot(&settings, now)?;
+        let notification = self.decide(codex, claude.as_ref(), &[], gemini.as_ref(), &[], &settings, now)?;
+        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), gemini.as_ref(), &settings, now);
         self.record_analysis_diagnostics();
         Ok(AfterPoll { notification, tray })
     }
@@ -632,10 +690,11 @@ impl ProductRuntime {
         } else {
             vec![]
         };
+        let gemini = self.gemini_snapshot(&settings, now)?;
         let notification = if stored || signed_out.is_some() {
             let mut candidates = codex;
             candidates.extend(signed_out.as_ref().map(|d| claude_auth::candidate(lang, d.episode_ms)));
-            let n = self.decide(candidates, claude.as_ref(), &events, &settings, now)?;
+            let n = self.decide(candidates, claude.as_ref(), &events, gemini.as_ref(), &[], &settings, now)?;
             // An explicit sign-out after a confirmed sign-in (`claude_auth`): the episode counts as
             // notified only now that its notice is recorded.
             if let Some(due) = &signed_out {
@@ -646,7 +705,69 @@ impl ProductRuntime {
         } else {
             None
         };
-        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), &settings, now);
+        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), gemini.as_ref(), &settings, now);
+        Ok(Some(AfterPoll { notification, tray }))
+    }
+
+    /// One Gemini (Antigravity) step: queries `agy usage --json` when due or `manual`.
+    /// Returns Some when something new was stored, an active query ran, or `manual`.
+    pub async fn gemini_tick(&self, foreground: bool, manual: bool) -> Result<Option<AfterPoll>, CoreError> {
+        let mut settings = self.settings();
+        if !settings.gemini.enabled || self.is_paused() {
+            return Ok(None);
+        }
+        let now = now_ms();
+        let report = self.gemini.tick(&self.core, true, false, foreground, manual, now).await?;
+        let stored = !report.ingested.is_empty();
+        if !stored && !report.active_ran && !manual {
+            return Ok(None);
+        }
+        settings = self.settings();
+        let now = now_ms();
+        let event_ids: Vec<i64> = report.ingested.iter().flat_map(|r| r.event_ids.iter().copied()).collect();
+        let mut gemini_events = self.core.with_db(|c| claude_store::events_by_ids(c, &event_ids))?;
+        if !settings.gemini.show_five_hour {
+            gemini_events.retain(|e| e.window_key.as_deref() != Some("five_hour"));
+        }
+        let claude = self.claude_snapshot(&settings, now)?;
+        let gemini = self.gemini_snapshot(&settings, now)?;
+        let usage = commands::get_current_codex_usage(&self.core)?;
+        let forecasts = self.forecasts();
+        let mut windows = window_inputs(&usage, &forecasts);
+        if let Some(captured) = usage.captured_at_ms {
+            for (input, w) in windows.iter_mut().zip(&usage.windows) {
+                if super::tray::value_from_last_period(captured, w.reported_reset_at_ms, input.remaining, now) {
+                    input.remaining = None;
+                }
+            }
+        }
+        let facts = self.core.with_db(load_facts)?;
+        let lang = settings.effective_language();
+        let codex_current = facts.last_valid_snapshot_at_ms.is_some_and(|t| now - t <= MAYBE_STALE_MS);
+        let codex = if settings.codex.enabled && facts.latest.is_some() && codex_current {
+            let rules = rule_settings(&settings);
+            self.core.with_db(|conn| {
+                let input = NotifyInput {
+                    provider: PROVIDER_CODEX,
+                    facts: &facts,
+                    poll_success: true,
+                    windows: &windows,
+                    new_events: &[],
+                    settings: &rules,
+                    lang,
+                    now_ms: now,
+                };
+                Ok(notifications::evaluate_windows(&input, &SqliteStore(conn)))
+            })?
+        } else {
+            vec![]
+        };
+        let notification = if stored {
+            self.decide(codex, claude.as_ref(), &[], gemini.as_ref(), &gemini_events, &settings, now)?
+        } else {
+            None
+        };
+        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), gemini.as_ref(), &settings, now);
         Ok(Some(AfterPoll { notification, tray }))
     }
 
@@ -656,24 +777,35 @@ impl ProductRuntime {
         let forecasts = self.forecasts();
         let facts = self.core.with_db(load_facts)?;
         let claude = self.claude_snapshot(&settings, now)?;
-        Ok(self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), &settings, now))
+        let gemini = self.gemini_snapshot(&settings, now)?;
+        Ok(self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), gemini.as_ref(), &settings, now))
     }
 
     /// The desktop widget's view (Phase 3.7): the same tray model as the tray icon and dashboard,
     /// read from SQLite, with the resets the dashboard shows. Never takes the provider lock, never
-    /// polls, never runs the Claude CLI.
+    /// polls, never runs a CLI.
     pub fn widget_view(&self) -> Result<WidgetView, CoreError> {
         let settings = self.settings();
         let now = now_ms();
         let forecasts = self.forecasts();
         let facts = self.core.with_db(load_facts)?;
         let claude = self.claude_snapshot(&settings, now)?;
-        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), &settings, now);
+        let gemini = self.gemini_snapshot(&settings, now)?;
+        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), gemini.as_ref(), &settings, now);
         let usage = commands::get_current_codex_usage(&self.core)?;
         let claude_windows = claude.as_ref().map(|c| claude_view::window_statuses(c.latest.as_ref(), now)).unwrap_or_default();
-        let mut view = widget::build_view(&tray, claude.as_ref().and_then(|c| c.status.last_update_ms), &settings, now);
+        let gemini_windows = gemini.as_ref().map(|g| gemini_view::window_statuses(g.latest.as_ref(), now)).unwrap_or_default();
+        let mut view = widget::build_view_with_updates(
+            &tray,
+            &[
+                (PROVIDER_CLAUDE, claude.as_ref().and_then(|c| c.status.last_update_ms)),
+                (PROVIDER_GEMINI, gemini.as_ref().and_then(|g| g.status.last_update_ms)),
+            ],
+            &settings,
+            now,
+        );
         view.custom_icons = widget::custom_icons(&self.data_dir());
-        Ok(widget::with_resets(view, &usage.windows, &claude_windows))
+        Ok(widget::with_all_resets(view, &usage.windows, &claude_windows, &gemini_windows))
     }
 
     pub fn mark_notification_delivery(&self, log_id: i64, delivered: bool, error: Option<&str>) {
@@ -698,7 +830,8 @@ impl ProductRuntime {
         let status = self.core.provider_status().await;
         let paused = self.is_paused();
         let claude = self.claude_snapshot(&settings, now)?;
-        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), &settings, now);
+        let gemini = self.gemini_snapshot(&settings, now)?;
+        let tray = self.tray_with(&facts, weekly_risk(&forecasts), claude.as_ref(), gemini.as_ref(), &settings, now);
         let health = ProviderHealth {
             state: health_from(
                 paused,
@@ -729,6 +862,9 @@ impl ProductRuntime {
         }
         if let Some(cl) = claude {
             providers.push(claude_view::dashboard(&cl.status, cl.latest.as_ref(), cl.forecasts, now));
+        }
+        if let Some(gm) = gemini {
+            providers.push(gemini_view::dashboard(&gm.status, gm.latest.as_ref(), gm.forecasts, now));
         }
         Ok(DashboardDto {
             generated_at_ms: now,
@@ -766,7 +902,14 @@ impl ProductRuntime {
         if settings.claude.enabled {
             self.core.with_db(|c| history::append_claude(c, &mut data))?;
         }
-        let shown = |provider: &str| if provider == PROVIDER_CODEX { settings.codex.show_five_hour } else { settings.claude.show_five_hour };
+        if settings.gemini.enabled {
+            self.core.with_db(|c| history::append_provider(c, &mut data, PROVIDER_GEMINI))?;
+        }
+        let shown = |provider: &str| match provider {
+            PROVIDER_CODEX => settings.codex.show_five_hour,
+            PROVIDER_GEMINI => settings.gemini.show_five_hour,
+            _ => settings.claude.show_five_hour,
+        };
         data.series.retain(|s| s.window_type != WindowType::FiveHour || shown(s.provider));
         data.markers.retain(|m| m.window_type.as_deref() != Some("five_hour") || shown(m.provider));
         Ok(Some(data))
@@ -780,7 +923,7 @@ impl ProductRuntime {
         limit: usize,
     ) -> Result<Vec<crate::storage::derived::EventView>, CoreError> {
         let settings = self.settings();
-        let (codex, claude) = (settings.codex.enabled, settings.claude.enabled);
+        let (codex, claude, gemini) = (settings.codex.enabled, settings.claude.enabled, settings.gemini.enabled);
         self.core.with_db(|c| {
             let mut all = if codex {
                 crate::storage::derived::events_before(c, include_diagnostic, before_ms, limit, !settings.codex.show_five_hour)?
@@ -789,6 +932,17 @@ impl ProductRuntime {
             };
             if claude {
                 all.extend(claude_store::event_views_before(c, include_diagnostic, before_ms, limit, !settings.claude.show_five_hour)?);
+            }
+            if gemini {
+                all.extend(claude_store::event_views_before_provider(
+                    c,
+                    PROVIDER_GEMINI,
+                    "gemini-observer-v1",
+                    include_diagnostic,
+                    before_ms,
+                    limit,
+                    !settings.gemini.show_five_hour,
+                )?);
             }
             all.sort_by(|a, b| b.observed_at_ms.cmp(&a.observed_at_ms).then(b.id.cmp(&a.id)));
             all.truncate(limit);
@@ -871,6 +1025,7 @@ impl ProductRuntime {
             recent_notifications: Vec<serde_json::Value>,
             recent_provider_starts: Vec<serde_json::Value>,
             claude: serde_json::Value,
+            gemini: serde_json::Value,
             /// Diagnostics only (never shown or used for decisions): 5h shadow estimates.
             analysis: serde_json::Value,
         }
@@ -926,6 +1081,22 @@ impl ProductRuntime {
                 }))
             })
             .map_err(|e| e.to_string())?;
+        let gem_env = self.gemini.environment();
+        let gemini = self
+            .core
+            .with_db(|c| {
+                Ok(serde_json::json!({
+                    "installKind": gem_env.installation.as_ref().map(|i| i.kind),
+                    "version": gem_env.version,
+                    "billing": gem_env.billing().as_str(),
+                    "loggedIn": gem_env.auth.as_ref().map(|a| a.logged_in),
+                    "planType": gem_env.auth.as_ref().and_then(|a| a.plan_type.clone()),
+                    "active": self.gemini.active_state(),
+                    "recentRuns": claude_store::recent_runs(c, PROVIDER_GEMINI, 50)?,
+                    "events": claude_store::events(c, PROVIDER_GEMINI, true, 200)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
         // Separate with_db calls (the database mutex is not re-entrant).
         let shadow = commands::five_hour_shadow(&self.core).ok().flatten();
         let reanchors = self.core.with_db(|c| diagnostics::recent(c, diagnostics::KIND_REANCHOR, 20)).unwrap_or_default();
@@ -941,6 +1112,7 @@ impl ProductRuntime {
             recent_notifications: notes,
             recent_provider_starts: starts,
             claude,
+            gemini,
             analysis,
         };
         let dir = self.data_dir().join("exports");

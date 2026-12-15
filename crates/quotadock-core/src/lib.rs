@@ -16,6 +16,7 @@ pub mod analytics;
 pub mod claude;
 pub mod codex;
 pub mod commands;
+pub mod gemini;
 pub mod pipeline;
 pub mod platform;
 pub mod polling;

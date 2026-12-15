@@ -1246,23 +1246,23 @@ mod tray_bars {
 
     #[test]
     fn the_image_fills_from_the_bottom_in_the_tone_colour() {
-        let img = render([Some(Bar { remaining: 50.0, tone: DisplayTone::Low }), None]);
+        let img = render(&[Some(Bar { remaining: 50.0, tone: DisplayTone::Low }), None]);
         assert_eq!(img.len(), SIZE * SIZE * 4);
         let fill = pixel(&img, 10, 26);
         assert_eq!(&fill[..3], &[0xC7, 0x7C, 0x00], "amber, opaque");
         assert_eq!(fill[3], 255);
         let track = pixel(&img, 10, 8);
         assert_eq!(&track[..3], &[0xC7, 0x7C, 0x00], "a low bar's track is tinted too");
-        let neutral = render([Some(Bar { remaining: 50.0, tone: DisplayTone::Normal }), None]);
+        let neutral = render(&[Some(Bar { remaining: 50.0, tone: DisplayTone::Normal }), None]);
         assert_eq!(&pixel(&neutral, 10, 8)[..3], &[0x76, 0x76, 0x76]);
-        let sliver = render([Some(Bar { remaining: 1.0, tone: DisplayTone::Critical }), None]);
+        let sliver = render(&[Some(Bar { remaining: 1.0, tone: DisplayTone::Critical }), None]);
         assert_eq!(pixel(&sliver, 10, 26)[3], 255, "1 %: still two full pixel rows");
         assert!(track[3] > 50 && track[3] < 120, "the empty part is a faint track: {}", track[3]);
         let empty_bar = pixel(&img, 22, 26);
         assert!(empty_bar[3] < 120, "no value on the right: track only");
         assert_eq!(pixel(&img, 2, 16)[3], 0, "outside the bars: transparent");
         assert_eq!(pixel(&img, 6, 4)[3], 0, "rounded corner");
-        let full = render([Some(Bar { remaining: 100.0, tone: DisplayTone::Normal }), Some(Bar { remaining: 0.0, tone: DisplayTone::Critical })]);
+        let full = render(&[Some(Bar { remaining: 100.0, tone: DisplayTone::Normal }), Some(Bar { remaining: 0.0, tone: DisplayTone::Critical })]);
         assert_eq!(pixel(&full, 10, 5)[3], 255, "100 %: full height");
         assert!(pixel(&full, 22, 26)[3] < 120, "0 %: nothing filled");
     }
@@ -1285,7 +1285,7 @@ fn tray_bar_icon_preview() {
     let (w, h) = (sets.len() * SIZE * scale, 2 * SIZE * scale);
     let mut out = format!("P6 {w} {h} 255\n").into_bytes();
     for (row, bg) in [[0xf3u8, 0xf3, 0xf3], [0x20, 0x20, 0x20]].iter().enumerate() {
-        let imgs: Vec<Vec<u8>> = sets.iter().map(|s| render(*s)).collect();
+        let imgs: Vec<Vec<u8>> = sets.iter().map(|s| render(s)).collect();
         for y in 0..SIZE * scale {
             for img in &imgs {
                 for x in 0..SIZE * scale {

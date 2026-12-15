@@ -4,7 +4,7 @@ import { useApp } from "../context.ts";
 import { beforeAfter, confidenceLabel, eventTitle, evidenceLines, formatDateTime, technicalName, windowName } from "../model/present.ts";
 import { InfoTip } from "./common.tsx";
 
-const PROVIDER_NAME: Record<string, string> = { codex: "Codex", claude: "Claude" };
+const PROVIDER_NAME: Record<string, string> = { codex: "Codex", claude: "Claude", gemini: "Gemini" };
 
 function EventItem({ e }: { e: EventView }) {
   const { t, lang } = useApp();

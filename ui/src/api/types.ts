@@ -24,7 +24,7 @@ export type HealthState =
   | "source_error"
   | "needs_verification"
   | "disabled";
-export type ProviderId = "codex" | "claude";
+export type ProviderId = "codex" | "claude" | "gemini";
 export type RefreshCapability = "active" | "passive" | "unavailable";
 export type LanguagePref = "system" | "zh-CN" | "en";
 export type Lang = "zh-CN" | "en";
@@ -223,9 +223,17 @@ export interface NotificationSettings {
   allowanceRefresh: boolean;
   providerErrors: boolean;
   claude: ClaudeNotificationSettings;
+  gemini: GeminiNotificationSettings;
 }
 
 export interface ClaudeNotificationSettings {
+  weeklyQuota: boolean;
+  fiveHourQuota: boolean;
+  forecastWeekly: boolean;
+  allowanceRefresh: boolean;
+}
+
+export interface GeminiNotificationSettings {
   weeklyQuota: boolean;
   fiveHourQuota: boolean;
   forecastWeekly: boolean;
@@ -242,6 +250,11 @@ export interface ClaudeSettings {
   showFiveHour: boolean;
   /** Absent = never chosen by the user = on (the backend applies the same rule). */
   activeRefresh?: boolean | null;
+}
+
+export interface GeminiSettings {
+  enabled: boolean;
+  showFiveHour: boolean;
 }
 
 export type WidgetMode = "compact" | "detailed";
@@ -275,6 +288,7 @@ export interface AppSettings {
   notifications: NotificationSettings;
   codex: CodexSettings;
   claude: ClaudeSettings;
+  gemini: GeminiSettings;
   desktopWidget: DesktopWidgetSettings;
 }
 

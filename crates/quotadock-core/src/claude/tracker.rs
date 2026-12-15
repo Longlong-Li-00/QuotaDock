@@ -51,16 +51,31 @@ pub struct TrackOutput {
 }
 
 pub fn instance_key(account: Option<&str>, window_key: &str, snapshot_id: i64) -> String {
-    format!("claude|{}|{window_key}|{snapshot_id}", account.map(|a| &a[..a.len().min(8)]).unwrap_or("-"))
+    instance_key_for("claude", account, window_key, snapshot_id)
+}
+
+pub fn instance_key_for(provider: &str, account: Option<&str>, window_key: &str, snapshot_id: i64) -> String {
+    format!("{provider}|{}|{window_key}|{snapshot_id}", account.map(|a| &a[..a.len().min(8)]).unwrap_or("-"))
 }
 
 /// `open`: currently open instances for this provider/account; `snapshot_id`: the stored observation.
 pub fn track(open: &[OpenInstance], obs: &ClaudeObservation, account: Option<&str>, snapshot_id: i64) -> TrackOutput {
+    track_for_provider("claude", open, obs, account, snapshot_id)
+}
+
+/// Provider-neutral window instance tracker (used by Claude and Gemini).
+pub fn track_for_provider(
+    provider: &str,
+    open: &[OpenInstance],
+    obs: &ClaudeObservation,
+    account: Option<&str>,
+    snapshot_id: i64,
+) -> TrackOutput {
     let mut out = TrackOutput::default();
     for w in &obs.windows {
         let current = open.iter().find(|i| i.window_key == w.key);
         let open_new = |reason: &'static str, out: &mut TrackOutput| {
-            let key = instance_key(account, &w.key, snapshot_id);
+            let key = instance_key_for(provider, account, &w.key, snapshot_id);
             out.opened.push((w.key.clone(), key.clone(), reason));
             out.instance_for.push((w.key.clone(), key.clone()));
             key
