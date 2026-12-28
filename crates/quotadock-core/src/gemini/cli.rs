@@ -36,9 +36,21 @@ fn stripped(name: &str) -> bool {
     STRIPPED_PREFIXES.iter().any(|p| upper.starts_with(p))
 }
 
-/// Child environment for `agy`: inherits the user's environment minus unrelated agent session vars.
+/// Turns off `agy`'s self-update for QuotaDock's own calls. Every 15 minutes `agy` starts a detached
+/// updater, whose child opens a console window on the user's desktop; the job object then ends it in
+/// mid-download, so it never updated anything. `agy` accepts "true" here and ignores "1" (observed
+/// 2026-12-28). The user's own `agy` runs still update.
+const DISABLE_AUTO_UPDATE: (&str, &str) = ("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+
+/// Child environment for `agy`: the user's environment minus unrelated agent session vars, with
+/// `agy`'s self-update off.
 pub fn agy_child_env() -> Vec<(String, String)> {
-    std::env::vars().filter(|(k, _)| !stripped(k)).collect()
+    child_env_from(std::env::vars())
+}
+
+fn child_env_from(vars: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
+    let (name, value) = DISABLE_AUTO_UPDATE;
+    vars.filter(|(k, _)| !stripped(k) && !k.eq_ignore_ascii_case(name)).chain([(name.to_string(), value.to_string())]).collect()
 }
 
 /// Finds `agy.exe` (or `agy` on non-Windows) without running anything.
@@ -148,5 +160,18 @@ pub async fn run(exe: &Path, args: &[&str], cwd: &Path, env: &[(String, String)]
         }),
         Ok(Err(e)) => Err(e),
         Err(_) => Err(CliError::Timeout),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_env_turns_off_the_agy_self_update_once() {
+        let vars = [("PATH", "C:\\x"), ("CLAUDECODE", "1"), ("agy_cli_disable_auto_update", "false")];
+        let env = child_env_from(vars.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let expected = [("PATH", "C:\\x"), ("AGY_CLI_DISABLE_AUTO_UPDATE", "true")];
+        assert_eq!(env, expected.map(|(k, v)| (k.to_string(), v.to_string())));
     }
 }

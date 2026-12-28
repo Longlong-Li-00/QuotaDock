@@ -649,6 +649,30 @@ fn claude_line(severity: Severity, note: Option<&str>) -> ProviderTrayLine {
     }
 }
 
+/// Real run 2026-12-28 (1.2.0): with Codex, Claude and Gemini on, the tooltip listed Claude twice.
+#[test]
+fn the_tooltip_lists_each_of_three_providers_once() {
+    let gemini = || ProviderTrayLine { provider: "gemini", display_name: "Gemini", ..claude_line(Severity::Normal, None) };
+    let add = |base| with_provider(with_provider(base, claude_line(Severity::Normal, None), Lang::En), gemini(), Lang::En).tooltip_lines;
+    let codex = || ProviderTrayLine { provider: "codex", display_name: "Codex", ..claude_line(Severity::Normal, None) };
+    let (claude_text, gemini_text) = ("Claude 5h: 61% · Weekly: 72%", "Gemini 5h: 61% · Weekly: 72%");
+
+    let all = add(TrayStatusModel { providers: vec![codex()], ..base_tray(Severity::Normal) });
+    assert_eq!(all, vec!["QuotaDock", "Codex 5h: 61% · Weekly: 72%", claude_text, gemini_text, "Updated just now"]);
+
+    // Codex has nothing stored: its name alone, once, and its status line stays last.
+    let no_data = add(TrayStatusModel {
+        providers: vec![ProviderTrayLine { has_data: false, ..codex() }],
+        updated_at_ms: None,
+        tooltip_lines: vec!["QuotaDock".into(), "Connecting".into()],
+        ..base_tray(Severity::Normal)
+    });
+    assert_eq!(no_data, vec!["QuotaDock", "Codex", claude_text, gemini_text, "Connecting"]);
+
+    let codex_off = add(quotadock_core::product::tray::without_codex(false, Lang::En));
+    assert_eq!(codex_off, vec!["QuotaDock", claude_text, gemini_text]);
+}
+
 #[test]
 fn tray_takes_the_highest_severity_and_keeps_every_provider() {
     let healthy_stale = with_provider(base_tray(Severity::Normal), claude_line(Severity::Normal, Some("Not live")), Lang::En);

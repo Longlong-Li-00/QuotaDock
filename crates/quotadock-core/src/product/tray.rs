@@ -403,9 +403,15 @@ pub fn with_provider(mut model: TrayStatusModel, line: ProviderTrayLine, lang: L
             Severity::Error => TrayIconKind::Error,
         };
     }
+    // Value lines already in the tooltip, all rebuilt below: one per provider once another provider
+    // was added before this one, otherwise only Codex's own line, when it has data.
+    let value_lines = if model.providers.iter().any(|p| p.provider != "codex") {
+        model.providers.len()
+    } else {
+        usize::from(model.updated_at_ms.is_some())
+    };
     model.providers.push(line);
     // Rebuild the tooltip: title, one line per provider, then the Codex status lines.
-    let codex_has_line = model.updated_at_ms.is_some();
     let mut lines = vec![model.tooltip_lines.first().cloned().unwrap_or_else(|| s.app.to_string())];
     for p in &model.providers {
         let mut l = if p.has_data {
@@ -418,7 +424,7 @@ pub fn with_provider(mut model: TrayStatusModel, line: ProviderTrayLine, lang: L
         }
         lines.push(l);
     }
-    lines.extend(model.tooltip_lines.iter().skip(if codex_has_line { 2 } else { 1 }).cloned());
+    lines.extend(model.tooltip_lines.iter().skip(1 + value_lines).cloned());
     model.tooltip_lines = lines;
     model
 }
